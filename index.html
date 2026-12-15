@@ -1,0 +1,4246 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+ <meta charset="UTF-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+ <title>Skyddsrumskarta – Halmstad OSM</title>
+ 
+ <!-- Läs in skyddsrumsdatan lokalt utan CORS-blockering -->
+ <script src="shelters.js"></script>
+ <!-- Försök ladda vägnäten (om de saknas i mappen fångas felet upp utan att stoppa appen) -->
+ <script src="roads_walk.js" onerror="console.warn('roads_walk.js hittades inte i mappen')"></script>
+ <script src="roads_drive.js" onerror="console.warn('roads_drive.js hittades inte i mappen')"></script>
+
+ <style>
+ :root {
+ /* Light Theme Palette */
+ --brand-primary: #f59e0b; 
+ --brand-secondary: #2563eb; 
+ --bg-viewport: #e2e8f0;
+ --bg-glass: rgba(255, 255, 255, 0.85);
+ --bg-card: #ffffff;
+ --text-main: #0f172a;
+ --text-muted: #64748b;
+ --border-subtle: rgba(0, 0, 0, 0.1);
+ --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.1);
+ --shadow-card: 0 20px 40px -15px rgba(0, 0, 0, 0.2);
+ --status-ready: #10b981;
+ --status-prep: #3b82f6;
+ --status-warn: #f59e0b;
+
+ --close-btn-bg: rgba(255, 255, 255, 0.95);
+ --close-btn-color: #0f172a;
+ --close-btn-border: rgba(0, 0, 0, 0.1);
+ --close-btn-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+ }
+
+ body.dark-theme {
+ /* Dark Theme Palette */
+ --bg-viewport: #020617;
+ --bg-glass: rgba(15, 23, 42, 0.85);
+ --bg-card: #0f172a;
+ --text-main: #f8fafc;
+ --text-muted: #94a3b8;
+ --border-subtle: rgba(255, 255, 255, 0.1);
+ --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.5);
+ --shadow-card: 0 20px 40px -15px rgba(0, 0, 0, 0.6);
+
+ --close-btn-bg: rgba(30, 41, 59, 0.9);
+ --close-btn-color: #f8fafc;
+ --close-btn-border: rgba(255, 255, 255, 0.2);
+ --close-btn-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
+ }
+
+ * { box-sizing: border-box; margin: 0; padding: 0; }
+
+ body {
+ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+ background-color: var(--bg-viewport);
+ color: var(--text-main);
+ height: 100vh;
+ display: flex;
+ flex-direction: column;
+ overflow: hidden;
+ transition: background-color 0.3s ease;
+ overscroll-behavior-y: none;
+ }
+
+ /* -------------------------------------------------------------
+ Header & Controls
+ ------------------------------------------------------------- */
+ .glass-header {
+ position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+ display: flex; align-items: center; justify-content: space-between; gap: 12px;
+ background: var(--bg-glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+ padding: 10px 20px; border-radius: 50px; box-shadow: var(--shadow-glass);
+ border: 1px solid var(--border-subtle); z-index: 100; width: 95%; max-width: 1340px;
+ transition: all 0.3s ease;
+ }
+
+ .brand-section { display: flex; align-items: center; gap: 10px; }
+ .brand-title { font-size: 1.05rem; font-weight: 800; color: var(--text-main); letter-spacing: -0.5px; white-space: nowrap; }
+ .badge {
+ background-color: var(--brand-primary); color: #000; font-size: 0.65rem; font-weight: 800; 
+ padding: 3px 8px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.5px;
+ }
+
+ .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+
+ button.btn {
+ background-color: transparent; color: var(--text-main); border: 1px solid var(--border-subtle); 
+ padding: 6px 13px; border-radius: 20px; font-size: 0.8rem; font-weight: 600;
+ cursor: pointer; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); white-space: nowrap;
+ }
+ button.btn:hover { background-color: var(--border-subtle); transform: translateY(-1px); }
+ button.btn.active { background-color: var(--text-main); color: var(--bg-card); border-color: var(--text-main); }
+
+ button.btn-filter.active {
+ background-color: var(--brand-secondary) !important;
+ color: #ffffff !important;
+ border-color: var(--brand-secondary) !important;
+ box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+ }
+
+ button.btn-admin.active {
+ background-color: var(--brand-primary) !important;
+ color: #000000 !important;
+ border-color: var(--brand-primary) !important;
+ box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
+ }
+
+ .btn-gps-main { background-color: var(--status-ready) !important; color: #fff !important; border: none !important; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4); }
+ .btn-gps-main:hover { transform: translateY(-2px) scale(1.05); box-shadow: 0 6px 20px rgba(16, 185, 129, 0.6); }
+
+ /* -------------------------------------------------------------
+ OSM Attribution Overlay
+ ------------------------------------------------------------- */
+ .osm-attribution {
+ position: absolute; bottom: 8px; right: 8px; background: var(--bg-glass); 
+ backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+ padding: 4px 8px; border-radius: 4px; font-size: 0.65rem; color: var(--text-main); 
+ z-index: 50; border: 1px solid var(--border-subtle);
+ }
+ .osm-attribution a { color: var(--brand-secondary); text-decoration: none; font-weight: 600; }
+
+ #toast-notification {
+ position: absolute; top: 100px; left: 50%; transform: translate(-50%, -20px);
+ background-color: var(--status-ready); color: #ffffff; padding: 10px 24px; 
+ border-radius: 30px; font-size: 0.85rem; font-weight: 600; opacity: 0; pointer-events: none; 
+ transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); z-index: 90; box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+ }
+ #toast-notification.show { opacity: 1; transform: translate(-50%, 0); }
+
+ /* -------------------------------------------------------------
+ Map Engine & Route Overlay
+ ------------------------------------------------------------- */
+ #viewport { position: relative; flex: 1; width: 100%; height: 100%; cursor: grab; overflow: hidden; touch-action: none; }
+ #viewport:active { cursor: grabbing; }
+ #viewport.admin-placing { cursor: crosshair !important; }
+
+ #map-plane {
+ position: absolute; top: 0; left: 0; transform-origin: 0 0; user-select: none; 
+ display: inline-block; line-height: 0; --inv-scale: 1; min-width: 2200px; min-height: 941px; 
+ will-change: transform;
+ }
+ #displayed-map { display: block; width: 2200px; height: auto; pointer-events: none; -webkit-user-drag: none; }
+
+ #route-overlay, #measure-overlay {
+ position: absolute;
+ top: 0;
+ left: 0;
+ width: 100%;
+ height: 100%;
+ pointer-events: none;
+ z-index: 8;
+ }
+ #measure-overlay { z-index: 12; }
+
+ .shelter-hotspot {
+ position: absolute; width: 22px; height: 22px; cursor: pointer; z-index: 15;
+ transform: translate(-50%, -50%) scale(var(--inv-scale)); transform-origin: center center;
+ border-radius: 3px; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+ transition: box-shadow 0.15s ease, z-index 0.15s ease, opacity 0.2s ease;
+ }
+ .shelter-hotspot svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+ .shelter-hotspot:hover { z-index: 30; transform: translate(-50%, -50%) scale(calc(var(--inv-scale) * 1.4)); box-shadow: 0 0 10px var(--brand-primary); }
+ .shelter-hotspot.selected { z-index: 40; transform: translate(-50%, -50%) scale(calc(var(--inv-scale) * 1.6)); box-shadow: 0 0 12px #00ff88; }
+
+ .admin-pin {
+ position: absolute;
+ width: 20px;
+ height: 20px;
+ margin-left: -10px;
+ margin-top: -10px;
+ border-radius: 50%;
+ border: 3px solid #ffffff;
+ box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+ z-index: 28;
+ pointer-events: auto;
+ cursor: grab;
+ touch-action: none;
+ will-change: transform;
+ transform-origin: center center;
+ }
+ .admin-pin:hover {
+ box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 0, 0, 0.65);
+ }
+ .admin-pin.dragging {
+ cursor: grabbing;
+ z-index: 45;
+ box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.45), 0 6px 16px rgba(0, 0, 0, 0.75);
+ }
+ .admin-pin.pin-single { background-color: #f59e0b; }
+ .admin-pin.pin-a { background-color: #10b981; }
+ .admin-pin.pin-b { background-color: #ef4444; }
+ .admin-pin::after {
+ content: attr(data-pin-label);
+ position: absolute;
+ top: -22px;
+ left: 50%;
+ transform: translateX(-50%);
+ background: rgba(15, 23, 42, 0.9);
+ color: #ffffff;
+ font-size: 10px;
+ font-weight: 800;
+ padding: 2px 6px;
+ border-radius: 6px;
+ white-space: nowrap;
+ line-height: 1.2;
+ pointer-events: none;
+ }
+
+ #user-marker {
+ position: absolute;
+ top: 0;
+ left: 0;
+ width: 16px;
+ height: 16px;
+ margin-left: -8px;
+ margin-top: -8px;
+ background-color: var(--brand-secondary);
+ border-radius: 50%;
+ border: 3px solid #ffffff;
+ z-index: 25;
+ display: none;
+ pointer-events: none;
+ will-change: transform;
+ transform: translate3d(0px, 0px, 0) scale(var(--inv-scale));
+ transform-origin: center center;
+ }
+ body.admin-active #user-marker {
+ pointer-events: auto;
+ cursor: grab;
+ }
+ body.admin-active #user-marker.dragging {
+ cursor: grabbing;
+ z-index: 45;
+ }
+ #user-marker::after {
+ content: ''; position: absolute; top: -8px; left: -8px; right: -8px; bottom: -8px;
+ border-radius: 50%; border: 2px solid var(--brand-secondary); animation: pulse 2s infinite ease-out; pointer-events: none;
+ }
+ @keyframes pulse { 0% { transform: scale(0.5); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+
+ .zoom-controls {
+ position: absolute; top: 50%; left: 24px; transform: translateY(-50%); display: flex; flex-direction: column; 
+ background: var(--bg-glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-radius: 30px; 
+ padding: 4px; box-shadow: var(--shadow-glass); border: 1px solid var(--border-subtle); z-index: 40;
+ }
+ .zoom-btn {
+ width: 40px; height: 40px; background: transparent; border: none; color: var(--text-main); font-size: 1.4rem; 
+ font-weight: 300; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s;
+ }
+ .zoom-btn:hover { background-color: var(--border-subtle); color: var(--brand-primary); }
+
+ /* -------------------------------------------------------------
+ Separate Admin Panel
+ ------------------------------------------------------------- */
+ #admin-panel {
+ position: absolute;
+ top: 88px;
+ left: 80px;
+ width: 356px;
+ max-width: calc(100vw - 100px);
+ max-height: calc(100vh - 120px);
+ overflow-y: auto;
+ background-color: var(--bg-card);
+ color: var(--text-main);
+ border-radius: 20px;
+ box-shadow: var(--shadow-card);
+ border: 1px solid var(--border-subtle);
+ z-index: 65;
+ padding: 16px;
+ display: none;
+ flex-direction: column;
+ gap: 12px;
+ }
+ #admin-panel.open { display: flex; }
+
+ .admin-header {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ border-bottom: 1px solid var(--border-subtle);
+ padding-bottom: 10px;
+ }
+ .admin-title {
+ font-size: 0.95rem;
+ font-weight: 800;
+ display: flex;
+ align-items: center;
+ gap: 8px;
+ }
+ .admin-close {
+ background: transparent;
+ border: 1px solid var(--border-subtle);
+ color: var(--text-main);
+ width: 28px;
+ height: 28px;
+ border-radius: 50%;
+ cursor: pointer;
+ font-weight: 700;
+ }
+ .admin-close:hover { background: var(--border-subtle); }
+
+ .admin-section {
+ display: flex;
+ flex-direction: column;
+ gap: 8px;
+ padding: 10px;
+ border-radius: 12px;
+ background: rgba(100, 116, 139, 0.08);
+ border: 1px solid var(--border-subtle);
+ }
+ .admin-section-label {
+ font-size: 0.68rem;
+ font-weight: 800;
+ text-transform: uppercase;
+ letter-spacing: 0.5px;
+ color: var(--text-muted);
+ }
+ .admin-mode-grid {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: 6px;
+ }
+ .admin-input-row {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: 6px;
+ }
+ .admin-input {
+ width: 100%;
+ padding: 7px 9px;
+ border-radius: 9px;
+ border: 1px solid var(--border-subtle);
+ background: var(--bg-card);
+ color: var(--text-main);
+ font-size: 0.76rem;
+ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+ }
+ .admin-input:focus {
+ outline: none;
+ border-color: var(--brand-secondary);
+ }
+ .admin-btn {
+ padding: 8px 10px;
+ border-radius: 10px;
+ border: 1px solid var(--border-subtle);
+ background: var(--bg-card);
+ color: var(--text-main);
+ font-size: 0.76rem;
+ font-weight: 700;
+ cursor: pointer;
+ transition: all 0.15s ease;
+ text-align: center;
+ }
+ .admin-btn:hover { border-color: var(--brand-secondary); }
+ .admin-btn.active-mode {
+ background: var(--brand-secondary);
+ color: #ffffff;
+ border-color: var(--brand-secondary);
+ }
+ .admin-btn.snap-x.active-mode {
+ background: #7c3aed;
+ border-color: #7c3aed;
+ }
+ .admin-btn.snap-y.active-mode {
+ background: #0891b2;
+ border-color: #0891b2;
+ }
+ .admin-btn.user-gps-mode.active-mode {
+ background: #10b981;
+ border-color: #10b981;
+ }
+ .admin-btn.random-btn {
+ background: var(--brand-primary);
+ color: #000000;
+ border-color: var(--brand-primary);
+ }
+ .admin-btn.apply-gps-btn {
+ background: var(--status-ready);
+ color: #ffffff;
+ border-color: var(--status-ready);
+ }
+ .admin-btn.clear-btn {
+ background: rgba(239, 68, 68, 0.12);
+ color: #ef4444;
+ border-color: rgba(239, 68, 68, 0.35);
+ }
+
+ .admin-readout {
+ font-size: 0.78rem;
+ line-height: 1.45;
+ color: var(--text-main);
+ background: var(--bg-card);
+ padding: 10px;
+ border-radius: 10px;
+ border: 1px solid var(--border-subtle);
+ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+ }
+ .admin-readout-empty {
+ font-family: inherit;
+ color: var(--text-muted);
+ font-size: 0.76rem;
+ }
+
+ /* -------------------------------------------------------------
+ Details Card & Live Simulation Controls
+ ------------------------------------------------------------- */
+ #details-card {
+ position: absolute; bottom: 24px; right: 24px; width: 360px; max-height: 85vh; overflow-y: auto;
+ background-color: var(--bg-card); color: var(--text-main); border-radius: 24px; box-shadow: var(--shadow-card); 
+ z-index: 60; border: 1px solid var(--border-subtle); opacity: 0; transform: translateY(40px) scale(0.95); 
+ pointer-events: none; transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+ }
+ #details-card.show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+
+ .card-image-container { position: relative; width: 100%; height: 195px; background-color: #000; overflow: hidden; border-radius: 24px 24px 0 0; cursor: pointer; }
+ .card-image-container img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.3s ease; }
+ .card-image-container:hover img { transform: scale(1.03); }
+ .card-image-label { 
+ position: absolute; bottom: 12px; left: 12px; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
+ color: #fff; font-size: 0.65rem; padding: 4px 8px; border-radius: 12px; font-weight: 700; pointer-events: none;
+ }
+
+ .card-top-controls { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px; z-index: 10; }
+ .card-action-btn {
+ width: 34px; height: 34px; border-radius: 50%; background: var(--close-btn-bg); color: var(--close-btn-color);
+ border: 1px solid var(--close-btn-border); box-shadow: var(--close-btn-shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+ display: flex; align-items: center; justify-content: center; cursor: pointer;
+ transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), background 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+ }
+ .card-action-btn:hover { transform: scale(1.12); filter: brightness(1.1); }
+ .card-action-btn:active { transform: scale(0.95); }
+
+ .card-body { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+ .card-title-row { display: flex; align-items: center; justify-content: space-between; }
+ .card-title { display: flex; align-items: center; gap: 10px; font-size: 1.25rem; font-weight: 800; color: var(--text-main); }
+ 
+ .badge-row { display: flex; flex-wrap: wrap; gap: 8px; }
+ .status-badge { font-size: 0.75rem; font-weight: 700; padding: 6px 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; }
+ .status-ready { background-color: rgba(16, 185, 129, 0.15); color: var(--status-ready); }
+ .status-prep { background-color: rgba(59, 130, 246, 0.15); color: var(--status-prep); }
+ .status-warn { background-color: rgba(245, 158, 11, 0.15); color: var(--status-warn); }
+ .access-badge { background-color: transparent; color: var(--text-muted); font-size: 0.75rem; font-weight: 600; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border-subtle); }
+
+ .section-box { background: transparent; border-left: 4px solid var(--brand-primary); padding: 4px 0 4px 12px; }
+ .section-title { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; letter-spacing: 0.5px; }
+ .section-text { font-size: 0.85rem; line-height: 1.5; color: var(--text-main); }
+ 
+ .distance-highlight { 
+ margin-top: 8px; 
+ background: rgba(37, 99, 235, 0.12); 
+ color: var(--brand-secondary); 
+ padding: 6px 12px; 
+ border-radius: 12px; 
+ font-weight: 700; 
+ font-size: 0.8rem; 
+ display: none; 
+ }
+
+ /* Simulation Panel */
+ .sim-box {
+ display: none;
+ flex-direction: column;
+ gap: 8px;
+ padding: 12px;
+ border-radius: 14px;
+ background: rgba(37, 99, 235, 0.08);
+ border: 1px solid var(--border-subtle);
+ }
+ .sim-header {
+ display: flex;
+ justify-content: space-between;
+ align-items: center;
+ font-size: 0.72rem;
+ font-weight: 800;
+ text-transform: uppercase;
+ color: var(--text-muted);
+ }
+ .sim-controls {
+ display: flex;
+ gap: 6px;
+ flex-wrap: wrap;
+ align-items: center;
+ }
+ .sim-btn {
+ padding: 6px 11px;
+ border-radius: 10px;
+ border: 1px solid var(--border-subtle);
+ background: var(--bg-card);
+ color: var(--text-main);
+ font-size: 0.78rem;
+ font-weight: 700;
+ cursor: pointer;
+ transition: all 0.15s ease;
+ }
+ .sim-btn:hover { border-color: var(--brand-secondary); }
+ .sim-btn.primary {
+ background: var(--brand-secondary);
+ color: #ffffff;
+ border-color: var(--brand-secondary);
+ }
+ .sim-btn.active-speed {
+ background: var(--text-main);
+ color: var(--bg-card);
+ border-color: var(--text-main);
+ }
+ .sim-progress-track {
+ width: 100%;
+ height: 6px;
+ border-radius: 999px;
+ background: var(--border-subtle);
+ overflow: hidden;
+ }
+ .sim-progress-fill {
+ height: 100%;
+ width: 0%;
+ background: var(--brand-secondary);
+ }
+
+ .card-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 0.8rem; color: var(--text-muted); padding: 12px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
+ .card-info-grid strong { color: var(--text-main); font-weight: 700; display: block; margin-top: 2px; }
+
+ .card-actions { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+ .nav-buttons-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+ .nav-btn {
+ display: flex; align-items: center; justify-content: center; padding: 10px; border-radius: 12px; font-size: 0.8rem; 
+ font-weight: 700; text-decoration: none; color: white; transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s;
+ }
+ .nav-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,0.2); }
+ .btn-gmaps { background-color: #ea4335; }
+ .btn-amaps { background-color: #000000; border: 1px solid rgba(255,255,255,0.1); }
+ .btn-waze { background-color: #05C8F8; color: #000; }
+ .btn-geo { background-color: #F89B29; color: #000; }
+
+ /* -------------------------------------------------------------
+ Photo Lightbox
+ ------------------------------------------------------------- */
+ #photo-lightbox {
+ position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+ background: rgba(8, 12, 20, 0.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+ z-index: 500; display: none; flex-direction: column; justify-content: space-between; align-items: center;
+ opacity: 0; transition: opacity 0.3s ease;
+ }
+ #photo-lightbox.open { display: flex; opacity: 1; }
+
+ .lightbox-header { width: 100%; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; color: #fff; background: linear-gradient(180deg, rgba(0,0,0,0.7) 0%, transparent 100%); z-index: 10; }
+ .lightbox-title-group { display: flex; align-items: center; gap: 12px; }
+ .lightbox-title { font-size: 1.1rem; font-weight: 700; color: #f8fafc; }
+ .lightbox-subtitle { font-size: 0.8rem; color: #94a3b8; }
+ .lightbox-close-btn {
+ width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.2);
+ display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s, transform 0.2s;
+ }
+ .lightbox-close-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
+
+ .lightbox-body { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; padding: 10px 24px; cursor: zoom-out; }
+ .lightbox-img { max-width: 90vw; max-height: 75vh; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8); cursor: default; }
+
+ .lightbox-footer { width: 100%; padding: 16px 24px; display: flex; justify-content: center; background: linear-gradient(0deg, rgba(0,0,0,0.8) 0%, transparent 100%); }
+ .lightbox-caption-card { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255, 255, 255, 0.15); backdrop-filter: blur(16px); color: #f8fafc; padding: 12px 24px; border-radius: 30px; max-width: 750px; font-size: 0.85rem; line-height: 1.4; text-align: center; }
+
+ /* -------------------------------------------------------------
+ Modals (Geo & About)
+ ------------------------------------------------------------- */
+ .modal-overlay {
+ position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+ background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+ z-index: 200; display: none; align-items: center; justify-content: center;
+ }
+ .modal-card {
+ background: var(--bg-card); padding: 32px; border-radius: 24px; width: 360px; max-width: 90vw;
+ box-shadow: var(--shadow-card); border: 1px solid var(--border-subtle);
+ }
+ .modal-card.center-text { text-align: center; }
+ .modal-card h3 { color: var(--text-main); margin-bottom: 12px; font-size: 1.25rem; font-weight: 800; }
+ .modal-card p { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 24px; line-height: 1.5; }
+ .modal-btns { display: flex; flex-direction: column; gap: 12px; }
+ .btn-gps, .btn-random { color: #fff; font-weight: 700; border: none; padding: 12px; border-radius: 12px; cursor: pointer; transition: transform 0.2s;}
+ .btn-gps { background-color: var(--status-ready); }
+ .btn-random { background-color: var(--brand-secondary); }
+ .btn-cancel { background-color: transparent; color: var(--text-muted); border: 1px solid var(--border-subtle); padding: 12px; border-radius: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+
+ /* -------------------------------------------------------------
+ 2.5D Navigation Mode & HUD
+ ------------------------------------------------------------- */
+ .zoom-controls,
+ #admin-panel {
+ transition: opacity 0.3s ease, transform 0.3s ease, visibility 0.3s ease;
+ }
+
+ body.nav-hud-active .glass-header {
+ opacity: 0;
+ visibility: hidden;
+ pointer-events: none;
+ transform: translate(-50%, -28px);
+ }
+ body.nav-hud-active #details-card,
+ body.nav-hud-active #details-card.show {
+ opacity: 0;
+ visibility: hidden;
+ pointer-events: none;
+ transform: translateY(48px) scale(0.95);
+ }
+ body.nav-hud-active .zoom-controls {
+ opacity: 0;
+ visibility: hidden;
+ pointer-events: none;
+ transform: translateY(-50%) translateX(-24px);
+ }
+ body.nav-hud-active #admin-panel,
+ body.nav-hud-active #admin-panel.open {
+ opacity: 0;
+ visibility: hidden;
+ pointer-events: none;
+ transform: translateX(-24px);
+ }
+ body.nav-hud-active #toast-notification {
+ top: calc(max(12px, env(safe-area-inset-top)) + 146px);
+ z-index: 1120;
+ }
+
+ #viewport.nav-mode-active {
+ perspective: 1100px;
+ perspective-origin: 50% 72%;
+ overflow: hidden;
+ }
+ #viewport.nav-mode-active #map-plane {
+ transition: none;
+ transform-style: preserve-3d;
+ }
+
+ #nav-maneuver-banner {
+ position: absolute;
+ top: max(12px, env(safe-area-inset-top));
+ left: 50%;
+ transform: translateX(-50%);
+ width: min(94vw, 520px);
+ border-radius: 20px;
+ z-index: 1100;
+ display: flex;
+ flex-direction: column;
+ gap: 8px;
+ pointer-events: none;
+ }
+ .nav-maneuver-card {
+ pointer-events: auto;
+ background: linear-gradient(135deg, #166534 0%, #14532d 100%);
+ color: #ffffff;
+ border-radius: 20px;
+ padding: 14px 18px;
+ box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+ border: 1px solid rgba(255, 255, 255, 0.14);
+ display: flex;
+ align-items: center;
+ gap: 14px;
+ text-align: left;
+ }
+ .nav-maneuver-icon-wrap {
+ width: 52px;
+ height: 52px;
+ border-radius: 14px;
+ background: rgba(255, 255, 255, 0.16);
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ flex-shrink: 0;
+ }
+ #nav-maneuver-banner #nav-maneuver-icon {
+ font-size: 1.9rem;
+ font-weight: 800;
+ line-height: 1;
+ }
+ .nav-maneuver-text {
+ display: flex;
+ flex-direction: column;
+ min-width: 0;
+ flex: 1;
+ gap: 2px;
+ }
+ #nav-maneuver-banner #nav-maneuver-dist {
+ font-size: 1.55rem;
+ font-weight: 900;
+ letter-spacing: -0.02em;
+ line-height: 1.1;
+ }
+ #nav-maneuver-banner #nav-maneuver-street {
+ font-size: 0.9rem;
+ font-weight: 600;
+ opacity: 0.92;
+ white-space: nowrap;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ }
+
+ .nav-sim-bar {
+ pointer-events: auto;
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 6px;
+ background: var(--bg-glass);
+ backdrop-filter: blur(16px);
+ -webkit-backdrop-filter: blur(16px);
+ border: 1px solid var(--border-subtle);
+ border-radius: 16px;
+ padding: 6px 8px;
+ box-shadow: var(--shadow-glass);
+ }
+ .nav-speed-group {
+ display: inline-flex;
+ align-items: center;
+ gap: 4px;
+ }
+ .nav-ctrl-btn {
+ min-height: 36px;
+ padding: 6px 11px;
+ border-radius: 11px;
+ border: 1px solid var(--border-subtle);
+ background: var(--bg-card);
+ color: var(--text-main);
+ font-size: 0.78rem;
+ font-weight: 700;
+ cursor: pointer;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 5px;
+ white-space: nowrap;
+ transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+ }
+ .nav-ctrl-btn:hover {
+ border-color: var(--brand-secondary);
+ }
+ .nav-ctrl-btn:active {
+ transform: scale(0.96);
+ }
+ .nav-ctrl-btn.nav-ctrl-play {
+ background: var(--brand-secondary);
+ color: #ffffff;
+ border-color: var(--brand-secondary);
+ }
+ .nav-ctrl-btn.active-speed {
+ background: var(--text-main);
+ color: var(--bg-card);
+ border-color: var(--text-main);
+ }
+ .nav-ctrl-btn.active-overview {
+ background: var(--brand-primary);
+ color: #000000;
+ border-color: var(--brand-primary);
+ }
+
+ #nav-recenter-btn {
+ position: absolute;
+ bottom: calc(96px + env(safe-area-inset-bottom));
+ right: max(16px, calc(50% - 260px));
+ z-index: 1110;
+ display: inline-flex;
+ align-items: center;
+ gap: 8px;
+ min-height: 44px;
+ background: var(--bg-card);
+ color: var(--text-main);
+ border: 1px solid var(--border-subtle);
+ border-radius: 999px;
+ padding: 10px 18px;
+ font-weight: 700;
+ font-size: 0.84rem;
+ cursor: pointer;
+ box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+ transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+ }
+ #nav-recenter-btn svg {
+ color: var(--brand-secondary);
+ flex-shrink: 0;
+ }
+ #nav-recenter-btn:hover {
+ transform: translateY(-2px);
+ box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+ }
+ #nav-recenter-btn:active {
+ transform: scale(0.97);
+ }
+
+ #nav-bottom-panel {
+ position: absolute;
+ bottom: 0;
+ left: 50%;
+ transform: translateX(-50%);
+ width: min(92vw, 520px);
+ background: var(--bg-card);
+ color: var(--text-main);
+ border: 1px solid var(--border-subtle);
+ border-bottom: none;
+ border-radius: 22px 22px 0 0;
+ overflow: hidden;
+ z-index: 1100;
+ padding: 0 0 calc(16px + env(safe-area-inset-bottom));
+ box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.28);
+ display: flex;
+ flex-direction: column;
+ transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+ }
+ .nav-progress-track {
+ width: 100%;
+ height: 4px;
+ background: var(--border-subtle);
+ overflow: hidden;
+ }
+ .nav-progress-fill {
+ height: 100%;
+ width: 0%;
+ background: linear-gradient(90deg, var(--status-ready) 0%, var(--brand-secondary) 100%);
+ transition: width 0.15s linear;
+ }
+ .nav-bottom-content {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 12px;
+ padding: 14px 18px 0;
+ }
+ .nav-metrics-group {
+ display: flex;
+ align-items: center;
+ gap: 14px;
+ flex: 1;
+ min-width: 0;
+ }
+ .nav-metric {
+ display: flex;
+ flex-direction: column;
+ min-width: 0;
+ }
+ .nav-metric-value {
+ font-size: 1.05rem;
+ font-weight: 800;
+ color: var(--text-main);
+ line-height: 1.15;
+ white-space: nowrap;
+ }
+ .nav-metric-primary .nav-metric-value {
+ font-size: 1.35rem;
+ color: var(--status-ready);
+ }
+ .nav-metric-label {
+ font-size: 0.68rem;
+ font-weight: 700;
+ text-transform: uppercase;
+ letter-spacing: 0.04em;
+ color: var(--text-muted);
+ margin-top: 2px;
+ }
+ .nav-metric-divider {
+ width: 1px;
+ height: 28px;
+ background: var(--border-subtle);
+ flex-shrink: 0;
+ }
+ #nav-btn-stop {
+ background: #dc2626;
+ color: #ffffff;
+ border: none;
+ border-radius: 14px;
+ min-height: 44px;
+ padding: 0 20px;
+ font-size: 0.9rem;
+ font-weight: 800;
+ cursor: pointer;
+ flex-shrink: 0;
+ box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
+ transition: transform 0.15s ease, filter 0.15s ease;
+ }
+ #nav-btn-stop:hover {
+ filter: brightness(1.06);
+ transform: translateY(-1px);
+ }
+ #nav-btn-stop:active {
+ transform: scale(0.97);
+ }
+
+  #user-marker .nav-arrow-icon {
+ display: none;
+ width: 22px;
+ height: 22px;
+ position: relative;
+ z-index: 3;
+ pointer-events: none;
+ }
+ #viewport.nav-mode-active #user-marker {
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ width: 38px;
+ height: 38px;
+ margin-left: -19px;
+ margin-top: -19px;
+ background: transparent;
+ border: none;
+ border-radius: 0;
+ box-shadow: none;
+ overflow: visible;
+ }
+ #viewport.nav-mode-active #user-marker::before {
+ content: '';
+ position: absolute;
+ left: 50%;
+ bottom: 50%;
+ width: 76px;
+ height: 82px;
+ transform: translateX(-50%);
+ clip-path: polygon(50% 100%, 4% 0%, 96% 0%);
+ background: linear-gradient(to top, rgba(37, 99, 235, 0.42) 0%, rgba(37, 99, 235, 0.14) 55%, rgba(37, 99, 235, 0) 100%);
+ pointer-events: none;
+ z-index: 1;
+ }
+ #viewport.nav-mode-active #user-marker::after {
+ content: '';
+ position: absolute;
+ top: 0;
+ left: 0;
+ right: auto;
+ bottom: auto;
+ width: 38px;
+ height: 38px;
+ background: #ffffff;
+ border: none;
+ border-radius: 50%;
+ box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+ animation: none;
+ pointer-events: none;
+ z-index: 2;
+ }
+ #viewport.nav-mode-active #user-marker .nav-arrow-icon {
+ display: block;
+ filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+ }
+
+ /* -------------------------------------------------------------
+ Arrival Modal
+ ------------------------------------------------------------- */
+ #arrival-modal-overlay {
+ z-index: 300;
+ padding: 16px;
+ }
+ .arrival-modal-card {
+ width: 420px;
+ max-width: 92vw;
+ max-height: 90vh;
+ overflow-y: auto;
+ padding: 24px;
+ display: flex;
+ flex-direction: column;
+ gap: 16px;
+ }
+ .arrival-header {
+ display: flex;
+ align-items: center;
+ gap: 14px;
+ }
+ .arrival-status-icon {
+ width: 46px;
+ height: 46px;
+ border-radius: 50%;
+ background: rgba(16, 185, 129, 0.16);
+ color: var(--status-ready);
+ border: 2px solid var(--status-ready);
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ flex-shrink: 0;
+ font-size: 1.35rem;
+ font-weight: 800;
+ }
+ .arrival-header-text h3 {
+ margin-bottom: 2px;
+ font-size: 1.2rem;
+ }
+ .arrival-subtitle {
+ font-size: 0.82rem;
+ color: var(--text-muted);
+ margin: 0 !important;
+ }
+ .arrival-photo-wrap {
+ position: relative;
+ width: 100%;
+ height: 190px;
+ border-radius: 16px;
+ overflow: hidden;
+ background: #000;
+ cursor: pointer;
+ border: 1px solid var(--border-subtle);
+ }
+ .arrival-photo-wrap img {
+ width: 100%;
+ height: 100%;
+ object-fit: cover;
+ display: block;
+ transition: transform 0.25s ease;
+ }
+ .arrival-photo-wrap:hover img {
+ transform: scale(1.03);
+ }
+ .arrival-photo-hint {
+ position: absolute;
+ bottom: 10px;
+ right: 10px;
+ background: rgba(0, 0, 0, 0.65);
+ backdrop-filter: blur(4px);
+ color: #ffffff;
+ font-size: 0.7rem;
+ font-weight: 700;
+ padding: 4px 10px;
+ border-radius: 999px;
+ pointer-events: none;
+ }
+ .btn-arrival-ok {
+ width: 100%;
+ background-color: var(--status-ready);
+ color: #ffffff;
+ border: none;
+ padding: 13px 16px;
+ border-radius: 14px;
+ font-size: 0.95rem;
+ font-weight: 800;
+ cursor: pointer;
+ box-shadow: 0 6px 18px rgba(16, 185, 129, 0.35);
+ transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+ }
+ .btn-arrival-ok:hover {
+ transform: translateY(-1px);
+ box-shadow: 0 8px 22px rgba(16, 185, 129, 0.48);
+ filter: brightness(1.04);
+ }
+ .btn-arrival-ok:active {
+ transform: scale(0.98);
+ }
+ .btn-live-nav-main {
+ width: 100%;
+ margin-top: 10px;
+ background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+ color: #ffffff;
+ border: none;
+ padding: 11px 14px;
+ border-radius: 12px;
+ font-size: 0.85rem;
+ font-weight: 800;
+ cursor: pointer;
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ gap: 8px;
+ box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+ transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+ }
+ .btn-live-nav-main:hover {
+ transform: translateY(-1px);
+ box-shadow: 0 6px 18px rgba(37, 99, 235, 0.45);
+ filter: brightness(1.05);
+ }
+ .btn-live-nav-main:active {
+ transform: scale(0.98);
+ }
+ .nav-gps-badge {
+ display: inline-flex;
+ align-items: center;
+ gap: 6px;
+ min-height: 36px;
+ padding: 6px 12px;
+ border-radius: 11px;
+ background: rgba(16, 185, 129, 0.16);
+ color: var(--status-ready);
+ border: 1px solid rgba(16, 185, 129, 0.4);
+ font-size: 0.78rem;
+ font-weight: 800;
+ white-space: nowrap;
+ }
+ .nav-gps-badge.searching {
+ background: rgba(245, 158, 11, 0.16);
+ color: var(--status-warn);
+ border-color: rgba(245, 158, 11, 0.45);
+ }
+ .nav-gps-badge.error {
+ background: rgba(239, 68, 68, 0.16);
+ color: #ef4444;
+ border-color: rgba(239, 68, 68, 0.45);
+ }
+ .nav-gps-dot {
+ width: 8px;
+ height: 8px;
+ border-radius: 50%;
+ background: currentColor;
+ flex-shrink: 0;
+ animation: gpsDotPulse 1.6s infinite ease-in-out;
+ }
+ @keyframes gpsDotPulse {
+ 0%, 100% { opacity: 1; transform: scale(1); }
+ 50% { opacity: 0.4; transform: scale(0.75); }
+ }
+
+ @media (max-width: 768px) {
+ .glass-header { width: 95%; padding: 10px 14px; gap: 6px; flex-wrap: wrap; justify-content: center; border-radius: 24px; }
+ .brand-section { width: 100%; justify-content: center; margin-bottom: 2px; }
+ button.btn { padding: 5px 9px; font-size: 0.75rem; }
+ #admin-panel { left: 16px; right: 16px; width: auto; max-width: none; top: 110px; }
+ #details-card { width: 100%; right: 0; bottom: 0; border-radius: 24px 24px 0 0; border-bottom: none; border-left: none; border-right: none; max-height: 80vh; transform: translateY(100%); }
+ .zoom-controls { left: auto; right: 16px; top: auto; bottom: 120px; transform: none; }
+ body.nav-hud-active .zoom-controls { transform: translateX(24px); }
+ body.nav-hud-active #details-card,
+ body.nav-hud-active #details-card.show { transform: translateY(100%); }
+ #nav-bottom-panel { width: 100%; left: 0; transform: none; border-left: none; border-right: none; }
+ .nav-bottom-content { padding: 12px 14px 0; gap: 10px; }
+ .nav-metrics-group { gap: 10px; }
+ .nav-metric-primary .nav-metric-value { font-size: 1.2rem; }
+ .nav-metric-value { font-size: 0.95rem; }
+ #nav-btn-stop { padding: 0 16px; font-size: 0.85rem; }
+ #nav-recenter-btn { right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); }
+ .nav-maneuver-card { padding: 12px 14px; gap: 12px; }
+ .nav-maneuver-icon-wrap { width: 44px; height: 44px; }
+ #nav-maneuver-banner #nav-maneuver-icon { font-size: 1.6rem; }
+ #nav-maneuver-banner #nav-maneuver-dist { font-size: 1.32rem; }
+ #nav-maneuver-banner #nav-maneuver-street { font-size: 0.82rem; }
+ .nav-ctrl-btn { padding: 6px 8px; font-size: 0.74rem; }
+ .lightbox-img { max-width: 100vw; max-height: 60vh; }
+ .lightbox-caption-card { font-size: 0.75rem; padding: 10px 16px; width: 90vw; }
+ .lightbox-header { padding: 12px 16px; }
+ }
+ </style>
+</head>
+<body>
+
+ <header class="glass-header">
+ <div class="brand-section">
+ <span id="ui-brand-title" class="brand-title">Skyddsrumskarta</span>
+ <span class="badge">Halmstad OSM</span>
+ </div>
+ <div class="controls">
+ <button id="btn-lang" class="btn" onclick="toggleLanguage()" title="Switch Language">🌐 EN</button>
+ <button id="btn-about" class="btn" onclick="openAboutModal()" title="Om Kartan">ℹ️ Info</button>
+ <button id="btn-theme" class="btn" onclick="toggleTheme()" title="Växla tema">🌙 Mörkt</button>
+ <button id="btn-admin-toggle" class="btn btn-admin" onclick="toggleAdminPanel()" title="Öppna Admin-panel">🛠️ Admin</button>
+
+ <!-- Travel Mode Switcher (Walk / Drive) -->
+ <button id="btn-mode-walk" class="btn btn-filter active" onclick="setTravelMode('walk')">🚶 Gång</button>
+ <button id="btn-mode-drive" class="btn btn-filter" onclick="setTravelMode('drive')">🚗 Bil</button>
+ 
+ <!-- Accessibility Toggle -->
+ <button id="btn-filter-access" class="btn btn-filter" onclick="toggleAccessibilityFilter()" title="Visa endast rullstolsanpassade skyddsrum">♿ Tillgänglighet</button>
+
+ <!-- Capacity Tier Filter Pills -->
+ <button id="btn-cap-small" class="btn btn-filter" onclick="toggleCapacityTier('small')" title="Visa små skyddsrum (<100 platser)">🏢 &lt;100</button>
+ <button id="btn-cap-large" class="btn btn-filter" onclick="toggleCapacityTier('large')" title="Visa stora skyddsrum (>500 platser)">🏟️ &gt;500</button>
+ 
+ <button id="btn-gps-main" class="btn btn-gps-main" onclick="openGeoModal()">📍 Närmaste</button>
+ </div>
+ </header>
+
+ <div id="toast-notification">Laddar kartdata...</div>
+
+ <!-- Geolocation Modal (GPS Only - Random & Manual moved to Admin Panel) -->
+ <div id="geo-modal-overlay" class="modal-overlay" onclick="closeGeoModal()">
+ <div class="modal-card center-text" onclick="event.stopPropagation()">
+ <h3 id="geo-modal-title">Hitta närmaste</h3>
+ <p id="geo-modal-desc">Vill du använda din aktuella GPS-position för att hitta närmaste skyddsrum i Halmstad?</p>
+ <div class="modal-btns">
+ <button id="btn-modal-gps" class="btn-gps" onclick="useRealGPS(false)">📡 Använd min GPS</button>
+ <button id="btn-modal-live-nav" class="btn-random" onclick="useRealGPS(true)">🧭 Närmaste + 2.5D-navigering</button>
+ <button id="btn-modal-cancel" class="btn-cancel" onclick="closeGeoModal()">Avbryt</button>
+ </div>
+ </div>
+ </div>
+
+ <!-- Legal & Attribution Modal -->
+ <div id="about-modal-overlay" class="modal-overlay" onclick="closeAboutModal()">
+ <div class="modal-card" onclick="event.stopPropagation()">
+ <h3 id="about-modal-title">Viktig Information</h3>
+ <div id="about-modal-body" style="text-align: left; font-size: 0.85rem; line-height: 1.5; color: var(--text-muted); margin-bottom: 24px;">
+ </div>
+ <div class="modal-btns">
+ <button id="btn-about-close" class="btn-gps" onclick="closeAboutModal()">Jag förstår</button>
+ </div>
+ </div>
+ </div>
+
+ <!-- Arrival Modal -->
+ <div id="arrival-modal-overlay" class="modal-overlay" onclick="closeArrivalModal()">
+ <div class="modal-card arrival-modal-card" onclick="event.stopPropagation()">
+ <div class="arrival-header">
+ <div class="arrival-status-icon" aria-hidden="true">✓</div>
+ <div class="arrival-header-text">
+ <h3 id="arrival-modal-title">Framme vid Skyddsrum #1!</h3>
+ <p id="arrival-modal-subtitle" class="arrival-subtitle">Du har nått skyddsrummets entré.</p>
+ </div>
+ </div>
+ <div class="arrival-photo-wrap" onclick="openLightbox()" title="Klicka för att förstora">
+ <img id="arrival-img" src="IMG_1014.jpg" alt="Entré till skyddsrum">
+ <span id="arrival-photo-hint" class="arrival-photo-hint">Klicka för att förstora 🔍</span>
+ </div>
+ <div class="badge-row">
+ <span id="arrival-status" class="status-badge status-ready">● Iordningställt</span>
+ <span id="arrival-access" class="access-badge">♿ Rullstolsanpassat</span>
+ </div>
+ <div class="section-box">
+ <div id="arrival-desc-title" class="section-title">Illustrativ entrébeskrivning</div>
+ <div id="arrival-description" class="section-text">-</div>
+ </div>
+ <button id="btn-arrival-ok" class="btn-arrival-ok" type="button" onclick="closeArrivalModal()">✓ Jag är framme</button>
+ </div>
+ </div>
+
+ <div id="viewport">
+ <div id="nav-maneuver-banner" style="display: none;">
+ <div class="nav-maneuver-card">
+ <div class="nav-maneuver-icon-wrap" aria-hidden="true">
+ <span id="nav-maneuver-icon">↑</span>
+ </div>
+ <div class="nav-maneuver-text">
+ <span id="nav-maneuver-dist">-- m</span>
+ <span id="nav-maneuver-street">Följ vägen</span>
+ </div>
+ </div>
+ <div class="nav-sim-bar">
+ <span id="nav-live-gps-badge" class="nav-gps-badge" style="display: none;"><span class="nav-gps-dot"></span><span id="nav-live-gps-text">Live GPS</span></span>
+ <button id="nav-btn-play" class="nav-ctrl-btn nav-ctrl-play" type="button" onclick="toggleSimulation()">⏸ Paus</button>
+ <div id="nav-speed-group" class="nav-speed-group" role="group" aria-label="Simuleringshastighet">
+ <button class="nav-ctrl-btn nav-speed-btn active-speed" data-nav-speed="1" type="button" onclick="setSimSpeed(1)">1x</button>
+ <button class="nav-ctrl-btn nav-speed-btn" data-nav-speed="5" type="button" onclick="setSimSpeed(5)">5x</button>
+ <button class="nav-ctrl-btn nav-speed-btn" data-nav-speed="20" type="button" onclick="setSimSpeed(20)">20x</button>
+ </div>
+ <button id="nav-btn-overview" class="nav-ctrl-btn nav-ctrl-overview" type="button" onclick="toggleNavOverview()">🗺️ 2D</button>
+ </div>
+ </div>
+
+ <button id="nav-recenter-btn" type="button" style="display: none;">
+ <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+ <circle cx="12" cy="12" r="7"></circle>
+ <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
+ <line x1="12" y1="2" x2="12" y2="5"></line>
+ <line x1="12" y1="19" x2="12" y2="22"></line>
+ <line x1="2" y1="12" x2="5" y2="12"></line>
+ <line x1="19" y1="12" x2="22" y2="12"></line>
+ </svg>
+ <span id="nav-recenter-label">Centrera om</span>
+ </button>
+
+ <div id="nav-bottom-panel" style="display: none;">
+ <div class="nav-progress-track" aria-hidden="true">
+ <div id="nav-progress-fill" class="nav-progress-fill"></div>
+ </div>
+ <div class="nav-bottom-content">
+ <div class="nav-metrics-group">
+ <div class="nav-metric nav-metric-primary">
+ <div id="nav-eta-min" class="nav-metric-value">-- min</div>
+ <div id="nav-lbl-remaining" class="nav-metric-label">Kvar</div>
+ </div>
+ <div class="nav-metric-divider" aria-hidden="true"></div>
+ <div class="nav-metric">
+ <div id="nav-eta-dist" class="nav-metric-value">-- m</div>
+ <div id="nav-lbl-distance" class="nav-metric-label">Sträcka</div>
+ </div>
+ <div class="nav-metric-divider" aria-hidden="true"></div>
+ <div class="nav-metric">
+ <div id="nav-eta-time" class="nav-metric-value">--:--</div>
+ <div id="nav-lbl-eta" class="nav-metric-label">ETA</div>
+ </div>
+ </div>
+ <button id="nav-btn-stop" type="button">Avsluta</button>
+ </div>
+ </div>
+
+ <div class="zoom-controls">
+ <button class="zoom-btn" onclick="zoomBy(1.25)">+</button>
+ <button class="zoom-btn" onclick="zoomBy(0.8)">−</button>
+ <button class="zoom-btn" onclick="resetView()" style="font-size: 1.1rem; padding-bottom: 2px;">⟲</button>
+ </div>
+
+ <!-- Separate Admin Panel -->
+ <aside id="admin-panel" onclick="event.stopPropagation()">
+ <div class="admin-header">
+ <div class="admin-title">🛠️ Admin Panel</div>
+ <button class="admin-close" type="button" onclick="toggleAdminPanel()" title="Stäng Admin-panel">✕</button>
+ </div>
+
+ <div class="admin-section">
+ <div class="admin-section-label">Användarens Test-GPS</div>
+ <div class="admin-mode-grid">
+ <button id="admin-mode-user-gps" class="admin-btn user-gps-mode" type="button" onclick="setAdminMode('user-gps')">📍 Sätt test-GPS på karta</button>
+ <button class="admin-btn random-btn" type="button" onclick="useRandomLocation()">🎲 Slumpa position</button>
+ </div>
+ <div class="admin-input-row">
+ <input id="admin-input-lat" class="admin-input" type="number" step="0.000001" placeholder="Lat (56.669000)">
+ <input id="admin-input-lng" class="admin-input" type="number" step="0.000001" placeholder="Lng (12.857000)">
+ </div>
+ <button class="admin-btn apply-gps-btn" type="button" onclick="applyManualUserGPS()">✓ Använd angivna koordinater</button>
+ </div>
+
+ <div class="admin-section">
+ <div class="admin-section-label">Pin &amp; Avståndslägen (Dra pins för finjustering)</div>
+ <div class="admin-mode-grid">
+ <button id="admin-mode-coord" class="admin-btn" type="button" onclick="setAdminMode('coord')">📌 Sätt Pin (GPS)</button>
+ <button id="admin-mode-two" class="admin-btn" type="button" onclick="setAdminMode('two')">📏 2 Pins (Fågelväg)</button>
+ <button id="admin-mode-snap-x" class="admin-btn snap-x" type="button" onclick="setAdminMode('snap-x')">↕️ Snappa X-axel</button>
+ <button id="admin-mode-snap-y" class="admin-btn snap-y" type="button" onclick="setAdminMode('snap-y')">↔️ Snappa Y-axel</button>
+ </div>
+ <div class="admin-mode-grid">
+ <button id="admin-btn-copy" class="admin-btn" type="button" onclick="copyAdminOutput()">📋 Kopiera data</button>
+ <button class="admin-btn clear-btn" type="button" onclick="clearAdminPins()">🗑️ Rensa pins</button>
+ </div>
+ </div>
+
+ <div class="admin-section">
+ <div class="admin-section-label">Mätvärden &amp; Koordinater</div>
+ <div id="admin-readout" class="admin-readout admin-readout-empty">
+ Välj ett läge ovan och klicka på kartan. Alla placerade pins kan dras med musen.
+ </div>
+ </div>
+ </aside>
+
+ <div id="map-plane">
+ <img id="displayed-map" src="LowResMSBOpenStreetMap.jpg" alt="Karta över Halmstad">
+ <svg id="route-overlay" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+ <svg id="measure-overlay" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+ <div id="user-marker" title="Användarens position (dra för att flytta i Admin-läge)"><svg class="nav-arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5L20 20.5L12 16.2L4 20.5Z" fill="#2563eb"/></svg></div>
+ </div>
+ 
+ <div class="osm-attribution">
+ © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
+ </div>
+
+ <div id="details-card">
+ <div class="card-image-container" onclick="openLightbox()" title="Klicka för att förstora">
+ <div class="card-top-controls" onclick="event.stopPropagation()">
+ <button class="card-action-btn" onclick="closeCard()" title="Stäng kort" aria-label="Stäng">
+ <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+ </svg>
+ </button>
+ <button class="card-action-btn" onclick="openLightbox()" title="Visa foto i stor vy" aria-label="Förstora foto">
+ <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" class="bi bi-fullscreen" viewBox="0 0 16 16">
+ <path d="M1.5 1a.5.5 0 0 0-.5.5v4a.5.5 0 0 1-1 0v-4A1.5 1.5 0 0 1 1.5 0h4a.5.5 0 0 1 0 1zM10 .5a.5.5 0 0 1 .5-.5h4A1.5 1.5 0 0 1 16 1.5v4a.5.5 0 0 1-1 0v-4a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 1-.5-.5M.5 10a.5.5 0 0 1 .5.5v4a.5.5 0 0 0 .5.5h4a.5.5 0 0 1 0 1h-4A1.5 1.5 0 0 1 0 14.5v-4a.5.5 0 0 1 .5-.5m15 0a.5.5 0 0 1 .5.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a.5.5 0 0 1 0-1h4a.5.5 0 0 0 .5-.5v-4a.5.5 0 0 1 .5-.5"/>
+ </svg>
+ </button>
+ </div>
+
+ <img id="card-img" src="IMG_1014.jpg" alt="Entré till skyddsrum">
+ <span id="card-image-label" class="card-image-label">Mockup entrévy 🔍</span>
+ </div>
+
+ <div class="card-body">
+ <div class="card-title-row">
+ <h3 id="card-id" class="card-title">Skyddsrum</h3>
+ </div>
+ <div class="badge-row">
+ <span id="card-status" class="status-badge status-ready">● Iordningställt</span>
+ <span id="card-access" class="access-badge">♿ Rullstolsanpassat</span>
+ </div>
+ <div class="section-box">
+ <div id="card-section-title" class="section-title">Illustrativ entrébeskrivning</div>
+ <div id="card-entry-details" class="section-text">-</div>
+ <div id="card-distance" class="distance-highlight"></div>
+ <button id="btn-start-live-gps" class="btn-live-nav-main" type="button" onclick="startLiveGPSNavigation()">🧭 Starta 2.5D-navigering</button>
+ </div>
+
+ <!-- Live-navigering & Simuleringskontroller -->
+ <div id="sim-box" class="sim-box">
+ <div class="sim-header">
+ <span id="lbl-sim-title">Live-navigering</span>
+ <span id="sim-status-text">0%</span>
+ </div>
+ <div class="sim-progress-track">
+ <div id="sim-progress-fill" class="sim-progress-fill"></div>
+ </div>
+ <div class="sim-controls">
+ <button id="btn-sim-play" class="sim-btn primary" type="button" onclick="toggleSimulation()">▶ Play</button>
+ <button id="btn-sim-reset" class="sim-btn" type="button" onclick="resetSimulation()">⏹ Återställ</button>
+ <button class="sim-btn active-speed" data-speed="1" type="button" onclick="setSimSpeed(1)">1x</button>
+ <button class="sim-btn" data-speed="5" type="button" onclick="setSimSpeed(5)">5x</button>
+ <button class="sim-btn" data-speed="20" type="button" onclick="setSimSpeed(20)">20x</button>
+ </div>
+ </div>
+
+ <div class="card-info-grid">
+ <div><span id="lbl-capacity">Kapacitet</span> <strong id="card-capacity">-</strong></div>
+ <div><span id="lbl-sector">Sektor</span> <strong id="card-property">-</strong></div>
+ <div><span id="lbl-lat">Latitud</span> <strong id="card-lat">-</strong></div>
+ <div><span id="lbl-lng">Longitud</span> <strong id="card-lng">-</strong></div>
+ </div>
+ 
+ <div class="card-actions">
+ <div id="lbl-navigate" style="font-size: 0.7rem; color: var(--text-muted); font-weight: 800; text-transform: uppercase; margin-bottom: 2px;">Navigera hit med:</div>
+ <div class="nav-buttons-grid">
+ <a id="link-gmaps" href="#" target="_blank" class="nav-btn btn-gmaps">Google Maps</a>
+ <a id="link-amaps" href="#" target="_blank" class="nav-btn btn-amaps">Apple Maps</a>
+ <a id="link-waze" href="#" target="_blank" class="nav-btn btn-waze">Waze</a>
+ <a id="link-geo" href="#" target="_blank" class="nav-btn btn-geo">OsmAnd / GPX</a>
+ </div>
+ </div>
+ </div>
+ </div>
+ </div>
+
+ <!-- Lightbox -->
+ <div id="photo-lightbox" onclick="closeLightbox()">
+ <div class="lightbox-header" onclick="event.stopPropagation()">
+ <div class="lightbox-title-group">
+ <button class="lightbox-close-btn" onclick="closeLightbox()" title="Stäng bildvisare">
+ <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+ </svg>
+ </button>
+ <div>
+ <div id="lightbox-title" class="lightbox-title">Skyddsrum #1</div>
+ <div id="lightbox-subtitle" class="lightbox-subtitle">Halmstad • Mockup entrévy</div>
+ </div>
+ </div>
+ </div>
+
+ <div class="lightbox-body">
+ <img id="lightbox-img" class="lightbox-img" src="" alt="Förstorad entré" onclick="event.stopPropagation()">
+ </div>
+
+ <div class="lightbox-footer" onclick="event.stopPropagation()">
+ <div id="lightbox-caption" class="lightbox-caption-card">-</div>
+ </div>
+ </div>
+
+ <script>
+ const FILE_TOPO          = 'LowResMSBOpenStreetMap.jpg';
+ const FILE_TOPO_FALLBACK = 'MSBOpenStreetMap - Copy.jpg';
+ const FILE_DARK          = 'LowResDarkMSBOpenStreetMap.jpg';
+ const WALK_SPEED_MPS = 1.39;  // ~5 km/h
+ const DRIVE_SPEED_MPS = 9.72; // ~35 km/h stadstrafik
+
+ // -------------------------------------------------------------
+ // Bilingual Localization Dictionary
+ // -------------------------------------------------------------
+ let currentLang = 'sv';
+
+ const TRANSLATIONS = {
+ sv: {
+ navRecenter: "Centrera om",
+ navStop: "Avsluta",
+ navFollowRoad: "Följ vägen",
+ navArriveDest: "Framme vid skyddsrummet",
+ navOverview2D: "🗺️ 2D",
+ navOverview25D: "🧭 2.5D",
+ navOverviewTo2DTitle: "Växla till 2D-ruttöversikt",
+ navOverviewTo25DTitle: "Återgå till 2.5D-följläge",
+ navRemainingLabel: "Kvar",
+ navDistanceLabel: "Sträcka",
+ navEtaLabel: "ETA",
+ brandTitle: "Skyddsrumskarta",
+ langToggleBtn: "🌐 EN",
+ themeDark: "🌙 Mörkt",
+ themeLight: "☀️ Ljust",
+ modeWalk: "🚶 Gång",
+ modeDrive: "🚗 Bil",
+ filterAccess: "♿ Tillgänglighet",
+ filterSmall: "🏢 <100",
+ filterLarge: "🏟️ >500",
+ nearestBtn: "📍 Närmaste",
+ aboutBtn: "ℹ️ Info",
+ 
+ toastLoading: "Laddar skyddsrum...",
+ toastReady: (count) => `${count} skyddsrum kalibrerade & redo.`,
+ toastMissingJs: "Saknar shelters.js i mappen.",
+ toastFilterCount: (count) => `${count} skyddsrum matchar dina filter.`,
+ toastNoMatch: "Hittade inga skyddsrum som matchar dina aktiva filter.",
+ toastGpsSearching: "Söker GPS...",
+ toastGpsFound: "Position hittad!",
+ toastGpsDenied: "GPS nekad.",
+ toastGpsUnsupported: "GPS stöds ej av webbläsaren.",
+ toastOutsideBounds: "Utanför kartan!",
+ toastRouteFallback: "Ingen sammanhängande vägrutt hittades – visar fågelväg.",
+ toastNoRoadData: "Vägnätsfil saknas i mappen – visar fågelväg.",
+ startLiveNavBtn: "🧭 Starta 2.5D-navigering",
+ nearestLiveNavBtn: "🧭 Närmaste + 2.5D-navigering",
+ navLiveGpsReady: (acc) => acc ? `Live GPS (±${Math.round(acc)} m)` : "Live GPS",
+ navLiveGpsSearching: "Söker GPS-signal...",
+ navLiveGpsWeak: (acc) => `Svag GPS (±${Math.round(acc)} m)`,
+ navLiveGpsError: "GPS-signal saknas",
+ toastRerouting: "Utanför rutten – räknar om väg...",
+ toastGpsTracking: "Live GPS-navigering aktiv.",
+ toastArrived: "Framme vid skyddsrummet!",
+ arrivalTitle: (id) => `Framme vid Skyddsrum #${id}!`,
+ arrivalSubtitle: "Du har nått skyddsrummets entré.",
+ arrivalOkBtn: "✓ Jag är framme",
+ arrivalPhotoHint: "Klicka för att förstora 🔍",
+ toastCopied: "Kopierat till urklipp!",
+ toastInvalidCoords: "Ange giltiga siffror för latitud och longitud.",
+ toastManualGpsSet: "Test-GPS-position uppdaterad!",
+ 
+ geoTitle: "Hitta närmaste",
+ geoDesc: "Vill du använda din aktuella GPS-position för att hitta närmaste skyddsrum i Halmstad?",
+ geoGps: "📡 Använd min GPS",
+ geoCancel: "Avbryt",
+
+ aboutTitle: "Viktig Information",
+ aboutBody: `
+ <p style="margin-bottom: 12px;"><strong>Inofficiell Applikation:</strong> Detta är ett fristående hobbyprojekt och är <em>inte</em> anslutet till eller godkänt av relevanta myndigheter. Vid kris, förlita dig alltid på officiella informationskanaler som <a href="https://www.krisinformation.se" target="_blank" style="color: var(--brand-secondary);">krisinformation.se</a> och <a href="https://www.msb.se" target="_blank" style="color: var(--brand-secondary);">msb.se</a>.</p>
+ <p><strong>Syntetisk Data:</strong> Vänligen notera att kapacitetssiffrorna genereras via syntetiska modulo-formler för gränssnittstestning. Entréfotografierna roteras uteslutande som platshållare ("Mockup entrévy") och reflekterar nödvändigtvis inte det enskilda objektets specifika utseende.</p>
+ `,
+ aboutClose: "Jag förstår",
+
+ mockupEntry: "Mockup entrévy 🔍",
+ illustrativeTitle: "Illustrativ entrébeskrivning",
+ capacity: "Kapacitet",
+ sector: "Sektor",
+ latitude: "Latitud",
+ longitude: "Longitud",
+ navigateWith: "Navigera hit med:",
+ shelterPrefix: "Skyddsrum",
+ syntheticLabel: "Syntetisk",
+ distanceWalkText: (m, min) => `🚶 Vägrutt: ca ${m} m • ca ${min} min gångtid`,
+ distanceDriveText: (m, min) => `🚗 Bilrutt: ca ${m} m • ca ${min} min körtid`,
+ distanceDirectText: (m, min) => `📏 Fågelväg: ca ${m} m • ca ${min} min`,
+
+ simTitle: "Live-navigering",
+ simPlay: "▶ Play",
+ simPause: "⏸ Paus",
+ simReset: "⏹ Återställ",
+ 
+ statusReady: "● Iordningställt",
+ statusPrep: "⏱ Fredsdrift (≤48h)",
+ statusWarn: "🛠 Teknisk översyn",
+
+ lightboxSubtitle: "Halmstad • Mockup entrévy",
+ lightboxPrefix: "Illustrativ entré:"
+ },
+ en: {
+ navRecenter: "Recenter",
+ navStop: "End",
+ navFollowRoad: "Follow road",
+ navArriveDest: "Arrive at shelter",
+ navOverview2D: "🗺️ 2D",
+ navOverview25D: "🧭 2.5D",
+ navOverviewTo2DTitle: "Switch to 2D route overview",
+ navOverviewTo25DTitle: "Return to 2.5D follow mode",
+ navRemainingLabel: "Left",
+ navDistanceLabel: "Dist",
+ navEtaLabel: "ETA",
+ brandTitle: "Civil Shelter Map",
+ langToggleBtn: "🌐 SV",
+ themeDark: "🌙 Dark",
+ themeLight: "☀️ Light",
+ modeWalk: "🚶 Walk",
+ modeDrive: "🚗 Drive",
+ filterAccess: "♿ Accessibility",
+ filterSmall: "🏢 <100",
+ filterLarge: "🏟️ >500",
+ nearestBtn: "📍 Nearest",
+ aboutBtn: "ℹ️ Info",
+ 
+ toastLoading: "Loading shelters...",
+ toastReady: (count) => `${count} shelters calibrated & ready.`,
+ toastMissingJs: "Missing shelters.js in folder.",
+ toastFilterCount: (count) => `${count} shelters match your filters.`,
+ toastNoMatch: "No shelters found matching your active filters.",
+ toastGpsSearching: "Locating GPS...",
+ toastGpsFound: "Location found!",
+ toastGpsDenied: "GPS access denied.",
+ toastGpsUnsupported: "GPS is not supported by your browser.",
+ toastOutsideBounds: "Outside map bounds!",
+ toastRouteFallback: "No connected road path found – showing straight line.",
+ toastNoRoadData: "Road dataset missing in folder – showing straight line.",
+ startLiveNavBtn: "🧭 Start 2.5D Navigation",
+ nearestLiveNavBtn: "🧭 Nearest + 2.5D Navigation",
+ navLiveGpsReady: (acc) => acc ? `Live GPS (±${Math.round(acc)} m)` : "Live GPS",
+ navLiveGpsSearching: "Acquiring GPS...",
+ navLiveGpsWeak: (acc) => `Weak GPS (±${Math.round(acc)} m)`,
+ navLiveGpsError: "GPS signal lost",
+ toastRerouting: "Off route – recalculating...",
+ toastGpsTracking: "Live GPS navigation active.",
+ toastArrived: "Arrived at shelter!",
+ arrivalTitle: (id) => `Arrived at Shelter #${id}!`,
+ arrivalSubtitle: "You have reached the shelter entrance.",
+ arrivalOkBtn: "✓ OK",
+ arrivalPhotoHint: "Click to enlarge 🔍",
+ toastCopied: "Copied to clipboard!",
+ toastInvalidCoords: "Enter valid numeric latitude and longitude values.",
+ toastManualGpsSet: "Test GPS position updated!",
+ 
+ geoTitle: "Find Nearest",
+ geoDesc: "Do you want to use your live GPS location to find the nearest shelter in Halmstad?",
+ geoGps: "📡 Use My GPS",
+ geoCancel: "Cancel",
+
+ aboutTitle: "Important Information",
+ aboutBody: `
+ <p style="margin-bottom: 12px;"><strong>Unofficial Application:</strong> This is an independent civic hobby project and is <em>not</em> affiliated with or endorsed by official government authorities. In an emergency, always refer to official crisis communication channels such as <a href="https://www.krisinformation.se" target="_blank" style="color: var(--brand-secondary);">krisinformation.se</a> and <a href="https://www.msb.se" target="_blank" style="color: var(--brand-secondary);">msb.se</a>.</p>
+ <p><strong>Synthetic Data:</strong> Note that shelter capacities are simulated using modulo formulas for interface testing. Entrance photos rotate purely as visual mockups ("Mockup entrance view") and do not verify the actual physical appearance of a specific address.</p>
+ `,
+ aboutClose: "I Understand",
+
+ mockupEntry: "Mockup entrance view 🔍",
+ illustrativeTitle: "Illustrative entrance description",
+ capacity: "Capacity",
+ sector: "Sector",
+ latitude: "Latitude",
+ longitude: "Longitude",
+ navigateWith: "Navigate here with:",
+ shelterPrefix: "Shelter",
+ syntheticLabel: "Synthetic",
+ distanceWalkText: (m, min) => `🚶 Walk route: approx ${m} m • approx ${min} min`,
+ distanceDriveText: (m, min) => `🚗 Drive route: approx ${m} m • approx ${min} min`,
+ distanceDirectText: (m, min) => `📏 Beeline: approx ${m} m • approx ${min} min`,
+
+ simTitle: "Live Navigation",
+ simPlay: "▶ Play",
+ simPause: "⏸ Pause",
+ simReset: "⏹ Reset",
+ 
+ statusReady: "● Ready for use",
+ statusPrep: "⏱ Peacetime mode (≤48h)",
+ statusWarn: "🛠 Technical inspection",
+
+ lightboxSubtitle: "Halmstad • Mockup entrance view",
+ lightboxPrefix: "Illustrative entrance:"
+ }
+ };
+
+ // -------------------------------------------------------------
+ // Bilingual Entrance Profiles
+ // -------------------------------------------------------------
+ const ENTRANCE_PROFILES = [
+ { file: 'IMG_1014.jpg', description_sv: 'Flerbostadshus vid port 30 med röd putsfasad och skärmtak i glas. Entré via dubbla glasdörrar, skyddsrum nås direkt i källarplan.', description_en: 'Apartment building at entrance 30 with red plaster facade and glass canopy. Entry through double glass doors, shelter reached directly in basement.', access_sv: '🛗 Markplan via hiss', access_en: '🛗 Ground floor via elevator', status: 'ready' },
+ { file: 'IMG_1004.jpg', description_sv: 'Verkstads-/lagerbyggnad i röd profilplåt. Ingång via stor svart skjutport i stål på långsidan med hårdgjord asfaltsyta framför.', description_en: 'Workshop/warehouse building in red profiled sheet metal. Entrance via large black steel sliding door on long facade facing paved asphalt.', access_sv: '♿ Rullstolsanpassad', access_en: '♿ Wheelchair accessible', status: 'prep' },
+ { file: 'IMG_0994.jpg', description_sv: 'Tegelfastighet (verkstad/omklädning). Mörkgrå ståldörr med glasparti direkt från asfalterad gårdsplan vid skylt Kontor.', description_en: 'Brick building (workshop/changing rooms). Dark grey steel door with glazed panel directly from courtyard by the Office sign.', access_sv: '♿ Låg tröskel', access_en: '♿ Low threshold', status: 'ready' },
+ { file: 'IMG_1021.jpg', description_sv: 'Bostadsgavel med nedsänkt källartrappa i betong och stålräcke. Nedgång sker via trappan till stålport märkt med skyddsrumsskylt.', description_en: 'Residential building gable with recessed exterior concrete basement stairs and steel handrail leading down to steel shelter door.', access_sv: '⚠️ Ej tillgängligt', access_en: '⚠️ Not accessible (Stairs)', status: 'warn' },
+ { file: 'IMG_0995.jpg', description_sv: 'Modern kontorsfastighet med helglasad fasad. Entré sker via hörnglasdörr i markplan och skyddsrum nås via hiss och trapphus.', description_en: 'Modern commercial office building with full glass facade. Entrance via ground level corner door; shelter reached via elevator and stairs.', access_sv: '🛗 Markplan via hiss', access_en: '🛗 Ground floor via elevator', status: 'prep' },
+ { file: 'IMG_1009.jpg', description_sv: 'Industrifastighet i ljusgrå plåt. Entré via ljusblå dörr intill laddstation och skyddsrumslucka monterad i fasaden.', description_en: 'Industrial premises in light grey siding. Entrance through light blue door next to EV charging station and facade shelter hatch.', access_sv: '♿ Tröskelfri entré', access_en: '♿ Step-free entrance', status: 'ready' },
+ { file: 'IMG_0999.jpg', description_sv: 'Kommersiell fastighet med plåtpanel invid metallstaket. Mörkgrå säkerhetsdörr i stål med skyltning för skyddsrum.', description_en: 'Commercial facility with metal siding beside security fence. Dark grey steel door signed with civil defense marker.', access_sv: '♿ Tillgänglig entré', access_en: '♿ Accessible entrance', status: 'ready' },
+ { file: 'IMG_1018.jpg', description_sv: 'Bostadsfastighet vid port 34 med ljus puts och glastak över entrén. Gå in via huvudentrépartiet till källarkorridor.', description_en: 'Residential building at entrance 34 with light stucco and glass awning. Enter main lobby to reach basement corridor.', access_sv: '🛗 Hiss finns', access_en: '🛗 Elevator available', status: 'prep' },
+ { file: 'IMG_1013.jpg', description_sv: 'Fristående skyddsrumsbyggnad med vit träpanel. Entré via grå dubbeldörrar i trä i anslutning till stenlagd gångväg.', description_en: 'Standalone shelter facility in white timber siding. Entrance via grey wooden double doors adjoining paved footpath.', access_sv: '♿ Tillgänglig gångbana', access_en: '♿ Accessible walkway', status: 'ready' },
+ { file: 'IMG_1001.jpg', description_sv: 'Kontorsfastighet med horisontell panel. Entré via mörk säkerhetsdörr i markplan, delvis skymd bakom vintergrönt buskage.', description_en: 'Office building with horizontal siding. Ground-floor entry through dark security door, partially obscured by green shrubs.', access_sv: '🛗 Markplan', access_en: '🛗 Ground floor', status: 'prep' },
+ { file: 'IMG_1003.jpg', description_sv: 'Näringsfastighet i metallfasad. Entrédörr i markplan under skyddsrumsskylt, anslutning via stenlagd markbeläggning.', description_en: 'Commercial building with metal facade. Ground-level entrance door below shelter sign, connected via stone paving.', access_sv: '♿ Plan markanslutning', access_en: '♿ Level ground access', status: 'ready' }
+ ];
+
+ let HALMSTAD_GEO = { north: 56.677931, south: 56.660638, west: 12.838450, east: 12.883162 };
+
+ // -------------------------------------------------------------
+ // Ground Control Points (Uppmätta på kartbild vs. roads_walk OSM)
+ // -------------------------------------------------------------
+ const GROUND_CONTROL_POINTS = [
+ {
+ name: 'Ugerupsgatan SV (Floragatan)',
+ measuredLat: 56.674856,
+ measuredLng: 12.840419,
+ trueLat: 56.6747400,
+ trueLng: 12.8409509
+ },
+ {
+ name: 'Ugerupsgatan NO (Vapnövägen)',
+ measuredLat: 56.675839,
+ measuredLng: 12.841564,
+ trueLat: 56.6757250,
+ trueLng: 12.8420654
+ },
+ {
+ name: 'Nitaregatan NO (Spetsvinkelgatan)',
+ measuredLat: 56.664540,
+ measuredLng: 12.877137,
+ trueLat: 56.6645211,
+ trueLng: 12.8771816
+ },
+ {
+ name: 'Nitaregatan SV (Pilefeltsgatan)',
+ measuredLat: 56.662986,
+ measuredLng: 12.871993,
+ trueLat: 56.6629761,
+ trueLng: 12.8720943
+ }
+ ];
+
+ const displayedMap = document.getElementById('displayed-map');
+ displayedMap.addEventListener('error', () => {
+  if (!isDarkMode && !displayedMap.dataset.topoFallbackTried) {
+   displayedMap.dataset.topoFallbackTried = '1';
+   displayedMap.src = FILE_TOPO_FALLBACK;
+  }
+ });
+ const mapPlane = document.getElementById('map-plane');
+ const routeOverlay = document.getElementById('route-overlay');
+ const measureOverlay = document.getElementById('measure-overlay');
+ const viewport = document.getElementById('viewport');
+ const userMarker = document.getElementById('user-marker');
+ const btnTheme = document.getElementById('btn-theme');
+ const adminPanel = document.getElementById('admin-panel');
+
+ let shelterDataList = [];
+ let activeShelterEl = null;
+ let activeShelterData = null;
+ let currentUserLocation = null;
+ let isDarkMode = false;
+ 
+ let isAccessibilityFilterActive = false;
+ let activeCapacityTier = 'all';
+
+ // -------------------------------------------------------------
+ // Topology Graph, Dijkstra & Live Simulation State
+ // -------------------------------------------------------------
+ let travelMode = 'walk';
+ const roadGraphs = { walk: null, drive: null };
+ let activeRoute = null;
+
+ let navAutoFollow = false;
+ let navOverviewMode = false;
+ let navSource = 'sim'; // 'sim' | 'gps'
+ let gpsWatchId = null;
+ let gpsLastAccuracy = null;
+ let gpsHasFix = false;
+ let offRouteConsecutiveCount = 0;
+ let lastRerouteTimestamp = 0;
+ let compassHeadingDeg = null;
+ let compassSinAvg = null;
+ let compassCosAvg = null;
+ let compassListenerAttached = false;
+ let screenWakeLock = null;
+ let currentUserHeadingDeg = 0;
+ let cameraHeadingDeg = 0;
+ let cameraTiltDeg = 0;
+ let cameraTransitionRafId = null;
+ let userPxX = 0, userPxY = 0;
+
+ const simState = {
+ running: false,
+ speedMultiplier: 1,
+ progressMeters: 0,
+ lastTimestamp: null,
+ rafId: null
+ };
+
+ // -------------------------------------------------------------
+ // Web Mercator Projection & OSM Ground-Control Calibration
+ // -------------------------------------------------------------
+ function latToMercatorY(lat) {
+ const rad = (lat * Math.PI) / 180;
+ return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+ }
+
+ function mercatorYToLat(mercY) {
+ const rad = 2 * Math.atan(Math.exp(mercY)) - Math.PI / 2;
+ return (rad * 180) / Math.PI;
+ }
+
+ let geoCalibration = {
+ scaleX: 100 / (HALMSTAD_GEO.east - HALMSTAD_GEO.west),
+ offsetX: -HALMSTAD_GEO.west * (100 / (HALMSTAD_GEO.east - HALMSTAD_GEO.west)),
+ scaleY: -100 / (latToMercatorY(HALMSTAD_GEO.north) - latToMercatorY(HALMSTAD_GEO.south)),
+ offsetY: latToMercatorY(HALMSTAD_GEO.north) * (100 / (latToMercatorY(HALMSTAD_GEO.north) - latToMercatorY(HALMSTAD_GEO.south)))
+ };
+
+ function fitLinearRegression(pairs) {
+ let n = 0, sumX = 0, sumY = 0, sumXX = 0, sumXY = 0;
+ for (const [x, y] of pairs) {
+ n++;
+ sumX += x;
+ sumY += y;
+ sumXX += x * x;
+ sumXY += x * y;
+ }
+ if (n < 2) return null;
+ const denom = n * sumXX - sumX * sumX;
+ if (Math.abs(denom) < 1e-14) return null;
+ const scale = (n * sumXY - sumX * sumY) / denom;
+ const offset = (sumY - scale * sumX) / n;
+ return { scale, offset };
+ }
+
+ function calibrateGeoTransform(shelters) {
+ // Steg 1: Återskapa den tidigare skyddsrumsbaserade regressionen så att
+ // uppmätta kontrollpunkter (measuredLat, measuredLng) omvandlas till exakt
+ // samma bildprocent (xPercent, yPercent) på kartbilden som vid mätningen.
+ if (shelters && shelters.length >= 10) {
+ const shelterXPairs = [];
+ const shelterYPairs = [];
+ for (const s of shelters) {
+ if (typeof s.xPercent !== 'number' || typeof s.yPercent !== 'number') continue;
+ shelterXPairs.push([Number(s.lng), s.xPercent]);
+ shelterYPairs.push([latToMercatorY(Number(s.lat)), s.yPercent]);
+ }
+ const fitInitX = fitLinearRegression(shelterXPairs);
+ const fitInitY = fitLinearRegression(shelterYPairs);
+ if (fitInitX && fitInitY) {
+ geoCalibration = {
+ scaleX: fitInitX.scale,
+ offsetX: fitInitX.offset,
+ scaleY: fitInitY.scale,
+ offsetY: fitInitY.offset
+ };
+ }
+ }
+
+ // Steg 2: Hitta bildens exakta (xPercent, yPercent) för kontrollpunkterna
+ // och passa en ny Web Mercator-transformation direkt mot de verkliga OSM-koordinaterna.
+ const gcpXPairs = [];
+ const gcpYPairs = [];
+ for (const gcp of GROUND_CONTROL_POINTS) {
+ const imgPct = geoToPercent(gcp.measuredLat, gcp.measuredLng);
+ gcpXPairs.push([gcp.trueLng, imgPct.x]);
+ gcpYPairs.push([latToMercatorY(gcp.trueLat), imgPct.y]);
+ }
+
+ const trueFitX = fitLinearRegression(gcpXPairs);
+ const trueFitY = fitLinearRegression(gcpYPairs);
+ if (trueFitX && trueFitY) {
+ geoCalibration = {
+ scaleX: trueFitX.scale,
+ offsetX: trueFitX.offset,
+ scaleY: trueFitY.scale,
+ offsetY: trueFitY.offset
+ };
+
+ // Uppdatera kartans yttre GPS-gränser utifrån kalibreringen
+ const topLeft = percentToGeo(0, 0);
+ const bottomRight = percentToGeo(100, 100);
+ HALMSTAD_GEO = {
+ north: topLeft.lat,
+ south: bottomRight.lat,
+ west: topLeft.lng,
+ east: bottomRight.lng
+ };
+ }
+
+ // Steg 3: Kalibrera skyddsrummens GPS-koordinater (lat, lng) utifrån deras
+ // visuella placering (xPercent, yPercent) på kartbilden så att ruttning och
+ // kartbild stämmer överens utan ögonmåttsfel.
+ if (shelters && Array.isArray(shelters)) {
+ for (const s of shelters) {
+ if (typeof s.xPercent !== 'number' || typeof s.yPercent !== 'number') continue;
+ const calibrated = percentToGeo(s.xPercent, s.yPercent);
+ s.lat = Number(calibrated.lat.toFixed(6));
+ s.lng = Number(calibrated.lng.toFixed(6));
+ }
+ }
+ }
+
+ function geoToPercent(lat, lng) {
+ return {
+ x: lng * geoCalibration.scaleX + geoCalibration.offsetX,
+ y: latToMercatorY(lat) * geoCalibration.scaleY + geoCalibration.offsetY
+ };
+ }
+
+ function percentToGeo(xPercent, yPercent) {
+ const lng = (xPercent - geoCalibration.offsetX) / geoCalibration.scaleX;
+ const mercY = (yPercent - geoCalibration.offsetY) / geoCalibration.scaleY;
+ return { lat: mercatorYToLat(mercY), lng };
+ }
+
+ function setUserMarkerGeo(lat, lng) {
+ const pos = geoToPercent(lat, lng);
+ const mapW = displayedMap.clientWidth || 2200;
+ const mapH = displayedMap.clientHeight || 941;
+ userPxX = (pos.x / 100) * mapW;
+ userPxY = (pos.y / 100) * mapH;
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(${currentUserHeadingDeg}deg)`;
+ }
+
+ // -------------------------------------------------------------
+ // Admin Panel: Draggable Pins, Manual Test GPS, Two-Pin & Axis Snap
+ // -------------------------------------------------------------
+ let isAdminOpen = false;
+ let adminMode = null; // null | 'user-gps' | 'coord' | 'two' | 'snap-x' | 'snap-y'
+ let adminPins = []; // [{ lat, lng, xPercent, yPercent, label, role }]
+ let lastAdminCopyText = '';
+
+ let draggingPinIndex = null;
+ let isDraggingUserMarker = false;
+
+ function toggleAdminPanel() {
+ isAdminOpen = !isAdminOpen;
+ adminPanel.classList.toggle('open', isAdminOpen);
+ document.body.classList.toggle('admin-active', isAdminOpen);
+ document.getElementById('btn-admin-toggle').classList.toggle('active', isAdminOpen);
+ if (!isAdminOpen) {
+ setAdminMode(null);
+ }
+ }
+
+ function setAdminMode(mode) {
+ adminMode = (adminMode === mode) ? null : mode;
+ viewport.classList.toggle('admin-placing', adminMode !== null);
+
+ document.querySelectorAll('#admin-panel .admin-btn[id^="admin-mode-"]').forEach(btn => {
+ btn.classList.remove('active-mode');
+ });
+
+ if (adminMode === 'user-gps') document.getElementById('admin-mode-user-gps').classList.add('active-mode');
+ if (adminMode === 'coord') document.getElementById('admin-mode-coord').classList.add('active-mode');
+ if (adminMode === 'two') document.getElementById('admin-mode-two').classList.add('active-mode');
+ if (adminMode === 'snap-x') document.getElementById('admin-mode-snap-x').classList.add('active-mode');
+ if (adminMode === 'snap-y') document.getElementById('admin-mode-snap-y').classList.add('active-mode');
+
+ if (adminMode !== 'user-gps') {
+ adminPins = [];
+ renderAdminPinsAndLines();
+ }
+ updateAdminReadout();
+ }
+
+ function clearAdminPins() {
+ adminPins = [];
+ renderAdminPinsAndLines();
+ updateAdminReadout();
+ }
+
+ function syncAdminUserInputs(lat, lng) {
+ const latInput = document.getElementById('admin-input-lat');
+ const lngInput = document.getElementById('admin-input-lng');
+ if (latInput) latInput.value = Number(lat).toFixed(6);
+ if (lngInput) lngInput.value = Number(lng).toFixed(6);
+ }
+
+ function setManualUserLocation(lat, lng, centerNearest = true) {
+ stopSimulation();
+ currentUserLocation = { lat, lng };
+ syncAdminUserInputs(lat, lng);
+
+ setUserMarkerGeo(lat, lng);
+ userMarker.style.display = 'block';
+
+ if (centerNearest) {
+ findAndCenterNearestShelter(lat, lng);
+ } else if (activeShelterData && activeShelterEl) {
+ simState.progressMeters = 0;
+ activeRoute = computeRoute(currentUserLocation, activeShelterData);
+ renderRouteOnMap(activeRoute);
+ document.getElementById('card-distance').style.display = 'inline-block';
+ document.getElementById('sim-box').style.display = 'flex';
+ updateSimUI(true);
+ }
+ updateAdminReadout();
+ }
+
+ function applyManualUserGPS() {
+ const t = TRANSLATIONS[currentLang];
+ const lat = parseFloat(document.getElementById('admin-input-lat').value);
+ const lng = parseFloat(document.getElementById('admin-input-lng').value);
+ if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+ return showToast(t.toastInvalidCoords, true);
+ }
+ if (shelterDataList.length === 0) return showToast(t.toastLoading, true);
+ showToast(t.toastManualGpsSet);
+ setManualUserLocation(lat, lng, true);
+ }
+
+ function getMapPercentFromClientXY(clientX, clientY) {
+ const mapW = displayedMap.clientWidth || 2200;
+ const mapH = displayedMap.clientHeight || 941;
+ const rect = mapPlane.getBoundingClientRect();
+ const currentScale = rect.width / mapW || scale;
+ const localX = (clientX - rect.left) / currentScale;
+ const localY = (clientY - rect.top) / currentScale;
+ return {
+ xPercent: Math.max(0, Math.min(100, (localX / mapW) * 100)),
+ yPercent: Math.max(0, Math.min(100, (localY / mapH) * 100))
+ };
+ }
+
+ function handleAdminMapClick(clientX, clientY) {
+ if (!isAdminOpen || !adminMode) return false;
+
+ const rawPct = getMapPercentFromClientXY(clientX, clientY);
+ const xPercent = rawPct.xPercent;
+ const yPercent = rawPct.yPercent;
+
+ if (adminMode === 'user-gps') {
+ const geo = percentToGeo(xPercent, yPercent);
+ setManualUserLocation(geo.lat, geo.lng, true);
+ showToast(TRANSLATIONS[currentLang].toastManualGpsSet);
+ return true;
+ }
+
+ if (adminMode === 'coord') {
+ const geo = percentToGeo(xPercent, yPercent);
+ adminPins = [{
+ lat: geo.lat,
+ lng: geo.lng,
+ xPercent,
+ yPercent,
+ label: 'PIN',
+ role: 'pin-single'
+ }];
+ } else if (adminMode === 'two') {
+ if (adminPins.length >= 2) {
+ adminPins = [];
+ }
+ const isFirst = adminPins.length === 0;
+ const geo = percentToGeo(xPercent, yPercent);
+ adminPins.push({
+ lat: geo.lat,
+ lng: geo.lng,
+ xPercent,
+ yPercent,
+ label: isFirst ? 'A' : 'B',
+ role: isFirst ? 'pin-a' : 'pin-b'
+ });
+ } else if (adminMode === 'snap-x') {
+ // Första pin sätter X; nästkommande pin snappar till samma X-axel (lodrät linje)
+ if (adminPins.length === 0) {
+ const geo = percentToGeo(xPercent, yPercent);
+ adminPins = [{
+ lat: geo.lat,
+ lng: geo.lng,
+ xPercent,
+ yPercent,
+ label: 'X1',
+ role: 'pin-a'
+ }];
+ } else {
+ const snappedX = adminPins[0].xPercent;
+ const geo = percentToGeo(snappedX, yPercent);
+ adminPins = [
+ adminPins[0],
+ {
+ lat: geo.lat,
+ lng: geo.lng,
+ xPercent: snappedX,
+ yPercent,
+ label: 'X2 (snappad)',
+ role: 'pin-b'
+ }
+ ];
+ }
+ } else if (adminMode === 'snap-y') {
+ // Första pin sätter Y; nästkommande pin snappar till samma Y-axel (vågrät linje)
+ if (adminPins.length === 0) {
+ const geo = percentToGeo(xPercent, yPercent);
+ adminPins = [{
+ lat: geo.lat,
+ lng: geo.lng,
+ xPercent,
+ yPercent,
+ label: 'Y1',
+ role: 'pin-a'
+ }];
+ } else {
+ const snappedY = adminPins[0].yPercent;
+ const geo = percentToGeo(xPercent, snappedY);
+ adminPins = [
+ adminPins[0],
+ {
+ lat: geo.lat,
+ lng: geo.lng,
+ xPercent,
+ yPercent: snappedY,
+ label: 'Y2 (snappad)',
+ role: 'pin-b'
+ }
+ ];
+ }
+ }
+
+ renderAdminPinsAndLines();
+ updateAdminReadout();
+ return true;
+ }
+
+ function updateDraggedAdminPin(clientX, clientY) {
+ if (draggingPinIndex === null || !adminPins[draggingPinIndex]) return;
+
+ const rawPct = getMapPercentFromClientXY(clientX, clientY);
+ const newX = rawPct.xPercent;
+ const newY = rawPct.yPercent;
+
+ if (adminMode === 'snap-x' && adminPins.length === 2) {
+ if (draggingPinIndex === 0) {
+ const geo1 = percentToGeo(newX, newY);
+ adminPins[0].xPercent = newX;
+ adminPins[0].yPercent = newY;
+ adminPins[0].lat = geo1.lat;
+ adminPins[0].lng = geo1.lng;
+
+ const geo2 = percentToGeo(newX, adminPins[1].yPercent);
+ adminPins[1].xPercent = newX;
+ adminPins[1].lat = geo2.lat;
+ adminPins[1].lng = geo2.lng;
+ } else {
+ const lockedX = adminPins[0].xPercent;
+ const geo2 = percentToGeo(lockedX, newY);
+ adminPins[1].xPercent = lockedX;
+ adminPins[1].yPercent = newY;
+ adminPins[1].lat = geo2.lat;
+ adminPins[1].lng = geo2.lng;
+ }
+ } else if (adminMode === 'snap-y' && adminPins.length === 2) {
+ if (draggingPinIndex === 0) {
+ const geo1 = percentToGeo(newX, newY);
+ adminPins[0].xPercent = newX;
+ adminPins[0].yPercent = newY;
+ adminPins[0].lat = geo1.lat;
+ adminPins[0].lng = geo1.lng;
+
+ const geo2 = percentToGeo(adminPins[1].xPercent, newY);
+ adminPins[1].yPercent = newY;
+ adminPins[1].lat = geo2.lat;
+ adminPins[1].lng = geo2.lng;
+ } else {
+ const lockedY = adminPins[0].yPercent;
+ const geo2 = percentToGeo(newX, lockedY);
+ adminPins[1].xPercent = newX;
+ adminPins[1].yPercent = lockedY;
+ adminPins[1].lat = geo2.lat;
+ adminPins[1].lng = geo2.lng;
+ }
+ } else {
+ const geo = percentToGeo(newX, newY);
+ adminPins[draggingPinIndex].xPercent = newX;
+ adminPins[draggingPinIndex].yPercent = newY;
+ adminPins[draggingPinIndex].lat = geo.lat;
+ adminPins[draggingPinIndex].lng = geo.lng;
+ }
+
+ renderAdminPinsAndLines();
+ updateAdminReadout();
+ }
+
+ function updateDraggedUserMarker(clientX, clientY) {
+ const rawPct = getMapPercentFromClientXY(clientX, clientY);
+ const geo = percentToGeo(rawPct.xPercent, rawPct.yPercent);
+ setManualUserLocation(geo.lat, geo.lng, false);
+ }
+
+ userMarker.addEventListener('mousedown', (e) => {
+ if (!isAdminOpen) return;
+ e.stopPropagation();
+ e.preventDefault();
+ isDraggingUserMarker = true;
+ userMarker.classList.add('dragging');
+ });
+
+ userMarker.addEventListener('touchstart', (e) => {
+ if (!isAdminOpen || e.touches.length !== 1) return;
+ e.stopPropagation();
+ e.preventDefault();
+ isDraggingUserMarker = true;
+ userMarker.classList.add('dragging');
+ }, { passive: false });
+
+ function renderAdminPinsAndLines() {
+ document.querySelectorAll('.admin-pin').forEach(el => el.remove());
+ measureOverlay.innerHTML = '';
+
+ const mapW = displayedMap.clientWidth || 2200;
+ const mapH = displayedMap.clientHeight || 941;
+ const svgNS = 'http://www.w3.org/2000/svg';
+
+ if (adminPins.length === 2) {
+ const p1 = adminPins[0];
+ const p2 = adminPins[1];
+
+ const outline = document.createElementNS(svgNS, 'line');
+ outline.setAttribute('x1', p1.xPercent.toFixed(4));
+ outline.setAttribute('y1', p1.yPercent.toFixed(4));
+ outline.setAttribute('x2', p2.xPercent.toFixed(4));
+ outline.setAttribute('y2', p2.yPercent.toFixed(4));
+ outline.setAttribute('stroke', '#ffffff');
+ outline.setAttribute('stroke-width', '0.45');
+ outline.setAttribute('opacity', '0.9');
+
+ const line = document.createElementNS(svgNS, 'line');
+ line.setAttribute('x1', p1.xPercent.toFixed(4));
+ line.setAttribute('y1', p1.yPercent.toFixed(4));
+ line.setAttribute('x2', p2.xPercent.toFixed(4));
+ line.setAttribute('y2', p2.yPercent.toFixed(4));
+ line.setAttribute('stroke', adminMode === 'snap-x' ? '#7c3aed' : (adminMode === 'snap-y' ? '#0891b2' : '#10b981'));
+ line.setAttribute('stroke-width', '0.28');
+ line.setAttribute('stroke-dasharray', '0.6 0.35');
+
+ measureOverlay.appendChild(outline);
+ measureOverlay.appendChild(line);
+ }
+
+ adminPins.forEach((pin, idx) => {
+ const el = document.createElement('div');
+ el.className = `admin-pin ${pin.role}${draggingPinIndex === idx ? ' dragging' : ''}`;
+ el.dataset.pinLabel = pin.label;
+ el.title = 'Dra för att flytta pin';
+ const pxX = (pin.xPercent / 100) * mapW;
+ const pxY = (pin.yPercent / 100) * mapH;
+ el.style.left = '0';
+ el.style.top = '0';
+ el.style.transform = `translate3d(${pxX.toFixed(2)}px, ${pxY.toFixed(2)}px, 0) scale(var(--inv-scale))`;
+
+ el.addEventListener('mousedown', (e) => {
+ e.stopPropagation();
+ e.preventDefault();
+ draggingPinIndex = idx;
+ el.classList.add('dragging');
+ });
+
+ el.addEventListener('touchstart', (e) => {
+ if (e.touches.length !== 1) return;
+ e.stopPropagation();
+ e.preventDefault();
+ draggingPinIndex = idx;
+ el.classList.add('dragging');
+ }, { passive: false });
+
+ mapPlane.appendChild(el);
+ });
+ }
+
+ function formatMeters(meters) {
+ if (meters >= 1000) {
+ return `${(meters / 1000).toFixed(3)} km (${Math.round(meters)} m)`;
+ }
+ return `${meters.toFixed(1)} m`;
+ }
+
+ function updateAdminReadout() {
+ const box = document.getElementById('admin-readout');
+ if (!adminMode) {
+ box.className = 'admin-readout admin-readout-empty';
+ if (currentUserLocation) {
+ lastAdminCopyText = `Test-GPS: lat ${currentUserLocation.lat.toFixed(6)}, lng ${currentUserLocation.lng.toFixed(6)}`;
+ box.className = 'admin-readout';
+ box.innerHTML = `<strong>Aktiv test-GPS</strong><br>lat: ${currentUserLocation.lat.toFixed(6)}<br>lng: ${currentUserLocation.lng.toFixed(6)}<br><span style="color:var(--text-muted);font-family:sans-serif;">Dra den blå markören på kartan för att flytta.</span>`;
+ } else {
+ box.innerText = 'Välj ett läge ovan och klicka på kartan. Alla placerade pins kan dras med musen.';
+ lastAdminCopyText = '';
+ }
+ return;
+ }
+
+ if (adminMode === 'user-gps') {
+ box.className = 'admin-readout';
+ if (currentUserLocation) {
+ lastAdminCopyText = `Test-GPS: lat ${currentUserLocation.lat.toFixed(6)}, lng ${currentUserLocation.lng.toFixed(6)}`;
+ box.innerHTML = `<strong>Aktiv test-GPS</strong><br>lat: ${currentUserLocation.lat.toFixed(6)}<br>lng: ${currentUserLocation.lng.toFixed(6)}<br><span style="color:var(--text-muted);font-family:sans-serif;">Klicka på kartan eller dra den blå pricken för att flytta.</span>`;
+ } else {
+ box.className = 'admin-readout admin-readout-empty';
+ box.innerText = 'Klicka var som helst på kartan för att placera användarens test-GPS-position.';
+ lastAdminCopyText = '';
+ }
+ return;
+ }
+
+ if (adminPins.length === 0) {
+ box.className = 'admin-readout admin-readout-empty';
+ if (adminMode === 'coord') box.innerText = 'Klicka på kartan för att sätta en pin och läsa av GPS-koordinater.';
+ if (adminMode === 'two') box.innerText = 'Klicka för att sätta Pin A (start), klicka sedan igen för Pin B (slut).';
+ if (adminMode === 'snap-x') box.innerText = 'Klicka för att sätta startpin (X1). Nästa pin låses till samma X-axel (lodrät mätning).';
+ if (adminMode === 'snap-y') box.innerText = 'Klicka för att sätta startpin (Y1). Nästa pin låses till samma Y-axel (vågrät mätning).';
+ lastAdminCopyText = '';
+ return;
+ }
+
+ box.className = 'admin-readout';
+
+ if (adminMode === 'coord') {
+ const p = adminPins[0];
+ const text = [
+ `PIN GPS`,
+ `lat: ${p.lat.toFixed(6)}`,
+ `lng: ${p.lng.toFixed(6)}`,
+ `xPercent: ${p.xPercent.toFixed(3)}%`,
+ `yPercent: ${p.yPercent.toFixed(3)}%`
+ ].join('\n');
+ lastAdminCopyText = text;
+ box.innerHTML = `<strong>GPS-pin</strong> (dra för att flytta)<br>lat: ${p.lat.toFixed(6)}<br>lng: ${p.lng.toFixed(6)}<br>x%: ${p.xPercent.toFixed(3)}% • y%: ${p.yPercent.toFixed(3)}%`;
+ return;
+ }
+
+ if (adminPins.length === 1) {
+ const p1 = adminPins[0];
+ const hint = adminMode === 'snap-x'
+ ? 'X-axel låst – klicka för att placera nästa pin lodrätt.'
+ : (adminMode === 'snap-y' ? 'Y-axel låst – klicka för att placera nästa pin vågrätt.' : 'Klicka för att placera Pin B.');
+ const text = `Pin 1: lat ${p1.lat.toFixed(6)}, lng ${p1.lng.toFixed(6)} (x: ${p1.xPercent.toFixed(2)}%, y: ${p1.yPercent.toFixed(2)}%)`;
+ lastAdminCopyText = text;
+ box.innerHTML = `<strong>Pin 1 placerad</strong><br>lat: ${p1.lat.toFixed(6)}, lng: ${p1.lng.toFixed(6)}<br>x%: ${p1.xPercent.toFixed(2)}%, y%: ${p1.yPercent.toFixed(2)}%<br><span style="color:var(--text-muted);font-family:sans-serif;">${hint}</span>`;
+ return;
+ }
+
+ const p1 = adminPins[0];
+ const p2 = adminPins[1];
+ const beelineMeters = calculateDistance(p1.lat, p1.lng, p2.lat, p2.lng);
+ const horizMeters = calculateDistance(p1.lat, p1.lng, p1.lat, p2.lng);
+ const vertMeters = calculateDistance(p1.lat, p1.lng, p2.lat, p1.lng);
+ const dxPct = Math.abs(p2.xPercent - p1.xPercent);
+ const dyPct = Math.abs(p2.yPercent - p1.yPercent);
+
+ if (adminMode === 'two') {
+ const text = `Fågelavstånd (2 pins): ${beelineMeters.toFixed(2)} m\nA: ${p1.lat.toFixed(6)}, ${p1.lng.toFixed(6)}\nB: ${p2.lat.toFixed(6)}, ${p2.lng.toFixed(6)}`;
+ lastAdminCopyText = text;
+ box.innerHTML = `<strong>Fågelavstånd: ${formatMeters(beelineMeters)}</strong><br>A: ${p1.lat.toFixed(6)}, ${p1.lng.toFixed(6)}<br>B: ${p2.lat.toFixed(6)}, ${p2.lng.toFixed(6)}`;
+ } else if (adminMode === 'snap-x') {
+ const text = `X-snappad mätning (lodrät): ${vertMeters.toFixed(2)} m (Δy: ${dyPct.toFixed(3)}%)\nX1: ${p1.lat.toFixed(6)}, ${p1.lng.toFixed(6)}\nX2: ${p2.lat.toFixed(6)}, ${p2.lng.toFixed(6)}`;
+ lastAdminCopyText = text;
+ box.innerHTML = `<strong>Lodrätt avstånd (X låst): ${formatMeters(vertMeters)}</strong><br>Δy: ${dyPct.toFixed(3)}% • x%: ${p1.xPercent.toFixed(2)}%<br>X1: ${p1.lat.toFixed(6)}, ${p1.lng.toFixed(6)}<br>X2: ${p2.lat.toFixed(6)}, ${p2.lng.toFixed(6)}`;
+ } else if (adminMode === 'snap-y') {
+ const text = `Y-snappad mätning (vågrät): ${horizMeters.toFixed(2)} m (Δx: ${dxPct.toFixed(3)}%)\nY1: ${p1.lat.toFixed(6)}, ${p1.lng.toFixed(6)}\nY2: ${p2.lat.toFixed(6)}, ${p2.lng.toFixed(6)}`;
+ lastAdminCopyText = text;
+ box.innerHTML = `<strong>Vågrätt avstånd (Y låst): ${formatMeters(horizMeters)}</strong><br>Δx: ${dxPct.toFixed(3)}% • y%: ${p1.yPercent.toFixed(2)}%<br>Y1: ${p1.lat.toFixed(6)}, ${p1.lng.toFixed(6)}<br>Y2: ${p2.lat.toFixed(6)}, ${p2.lng.toFixed(6)}`;
+ }
+ }
+
+ function copyAdminOutput() {
+ if (!lastAdminCopyText) return;
+ if (navigator.clipboard && navigator.clipboard.writeText) {
+ navigator.clipboard.writeText(lastAdminCopyText).then(() => showToast(TRANSLATIONS[currentLang].toastCopied));
+ }
+ }
+
+ function buildRoadGraph(geojson, mode) {
+ if (!geojson || !Array.isArray(geojson.features)) return null;
+
+ const nodes = new Map();
+ const adj = new Map();
+
+ function getOrCreateNode(lat, lng) {
+ const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+ let node = nodes.get(key);
+ if (!node) {
+ node = { id: key, lat, lng };
+ nodes.set(key, node);
+ adj.set(key, []);
+ }
+ return node;
+ }
+
+ function addEdge(fromId, toId, weight, name) {
+ if (fromId === toId || weight <= 0) return;
+ adj.get(fromId).push({ to: toId, weight, name });
+ }
+
+ for (const feature of geojson.features) {
+ if (!feature.geometry || feature.geometry.type !== 'LineString') continue;
+ const coords = feature.geometry.coordinates;
+ if (!Array.isArray(coords) || coords.length < 2) continue;
+
+ const props = feature.properties || {};
+ const oneway = props.oneway || '';
+ const isRoundabout = props.junction === 'roundabout';
+ const isSteps = props.highway === 'steps';
+ const streetName = (props.name || '').trim();
+
+ for (let i = 0; i < coords.length - 1; i++) {
+ const [lngA, latA] = coords[i];
+ const [lngB, latB] = coords[i + 1];
+
+ const nodeA = getOrCreateNode(latA, lngA);
+ const nodeB = getOrCreateNode(latB, lngB);
+ const dist = calculateDistance(latA, lngA, latB, lngB);
+
+ if (mode === 'drive') {
+ if (oneway === 'yes' || isRoundabout) {
+ addEdge(nodeA.id, nodeB.id, dist, streetName);
+ } else if (oneway === '-1') {
+ addEdge(nodeB.id, nodeA.id, dist, streetName);
+ } else {
+ addEdge(nodeA.id, nodeB.id, dist, streetName);
+ addEdge(nodeB.id, nodeA.id, dist, streetName);
+ }
+ } else {
+ const walkCost = isSteps ? dist * 1.25 : dist;
+ addEdge(nodeA.id, nodeB.id, walkCost, streetName);
+ addEdge(nodeB.id, nodeA.id, walkCost, streetName);
+ }
+ }
+ }
+
+ return { nodes, adj };
+ }
+
+ function getActiveGraph() {
+ if (roadGraphs[travelMode]) return roadGraphs[travelMode];
+ const source = travelMode === 'drive'
+ ? (typeof ROADS_DRIVE !== 'undefined' ? ROADS_DRIVE : null)
+ : (typeof ROADS_WALK !== 'undefined' ? ROADS_WALK : null);
+
+ if (!source) return null;
+ roadGraphs[travelMode] = buildRoadGraph(source, travelMode);
+ return roadGraphs[travelMode];
+ }
+
+ function findNearestGraphNode(lat, lng, graph) {
+ let bestNode = null;
+ let bestDist = Infinity;
+ for (const node of graph.nodes.values()) {
+ const d = calculateDistance(lat, lng, node.lat, node.lng);
+ if (d < bestDist) {
+ bestDist = d;
+ bestNode = node;
+ }
+ }
+ return bestNode;
+ }
+
+ function runDijkstra(graph, startId, goalId) {
+ const dist = new Map();
+ const prev = new Map();
+ const visited = new Set();
+
+ const pq = [{ id: startId, cost: 0 }];
+ dist.set(startId, 0);
+
+ while (pq.length > 0) {
+ pq.sort((a, b) => a.cost - b.cost);
+ const { id: u, cost: d } = pq.shift();
+
+ if (visited.has(u)) continue;
+ visited.add(u);
+
+ if (u === goalId) break;
+
+ const neighbors = graph.adj.get(u) || [];
+ for (let i = 0; i < neighbors.length; i++) {
+ const { to: v, weight } = neighbors[i];
+ if (visited.has(v)) continue;
+ const alt = d + weight;
+ if (alt < (dist.get(v) ?? Infinity)) {
+ dist.set(v, alt);
+ prev.set(v, u);
+ pq.push({ id: v, cost: alt });
+ }
+ }
+ }
+
+ if (!dist.has(goalId)) return null;
+
+ const pathNodes = [];
+ let curr = goalId;
+ while (curr) {
+ pathNodes.push(graph.nodes.get(curr));
+ curr = prev.get(curr);
+ }
+ pathNodes.reverse();
+ return pathNodes;
+ }
+
+ let lastRenderedPct = -1;
+ let lastRenderedMeters = -1;
+
+ function calculateBearing(lat1, lon1, lat2, lon2) {
+ const p1 = lat1 * Math.PI/180, p2 = lat2 * Math.PI/180;
+ const dl = (lon2-lon1) * Math.PI/180;
+ const y = Math.sin(dl) * Math.cos(p2);
+ const x = Math.cos(p1)*Math.sin(p2) - Math.sin(p1)*Math.cos(p2)*Math.cos(dl);
+ return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+ }
+
+ function buildRouteSegments(points, graph = null) {
+ const segments = [];
+ let totalMeters = 0;
+ for (let i = 0; i < points.length - 1; i++) {
+ const p1 = points[i];
+ const p2 = points[i + 1];
+ const len = calculateDistance(p1.lat, p1.lng, p2.lat, p2.lng);
+ if (len > 0) {
+ const bearing = calculateBearing(p1.lat, p1.lng, p2.lat, p2.lng);
+ let name = '';
+ if (graph && p1.id && p2.id) {
+ const edges = graph.adj.get(p1.id) || [];
+ const edge = edges.find(e => e.to === p2.id);
+ if (edge && edge.name) name = edge.name;
+ }
+ segments.push({
+ startLat: p1.lat, startLng: p1.lng,
+ endLat: p2.lat, endLng: p2.lng,
+ startDist: totalMeters, length: len,
+ bearing, name
+ });
+ totalMeters += len;
+ }
+ }
+ for (let i = 0; i < segments.length; i++) {
+ segments[i].turnIcon = '↑';
+ if (i > 0) {
+ let diff = segments[i].bearing - segments[i-1].bearing;
+ if (diff > 180) diff -= 360;
+ if (diff < -180) diff += 360;
+ if (diff > 25) segments[i].turnIcon = '↗';
+ if (diff > 60) segments[i].turnIcon = '→';
+ if (diff < -25) segments[i].turnIcon = '↖';
+ if (diff < -60) segments[i].turnIcon = '←';
+ }
+ }
+ return { segments, totalMeters };
+ }
+
+ function computeRoute(startLoc, shelter) {
+ const t = TRANSLATIONS[currentLang];
+ const graph = getActiveGraph();
+
+ if (!graph || graph.nodes.size === 0) {
+ showToast(t.toastNoRoadData, true);
+ const fallbackPoints = [
+ { lat: startLoc.lat, lng: startLoc.lng },
+ { lat: Number(shelter.lat), lng: Number(shelter.lng) }
+ ];
+ const { segments, totalMeters } = buildRouteSegments(fallbackPoints);
+ return { points: fallbackPoints, segments, totalMeters, isFallback: true };
+ }
+
+ const startNode = findNearestGraphNode(startLoc.lat, startLoc.lng, graph);
+ const goalNode = findNearestGraphNode(Number(shelter.lat), Number(shelter.lng), graph);
+
+ if (!startNode || !goalNode) {
+ const fallbackPoints = [
+ { lat: startLoc.lat, lng: startLoc.lng },
+ { lat: Number(shelter.lat), lng: Number(shelter.lng) }
+ ];
+ const { segments, totalMeters } = buildRouteSegments(fallbackPoints);
+ return { points: fallbackPoints, segments, totalMeters, isFallback: true };
+ }
+
+ const pathNodes = runDijkstra(graph, startNode.id, goalNode.id);
+ if (!pathNodes || pathNodes.length === 0) {
+ showToast(t.toastRouteFallback, true);
+ const fallbackPoints = [
+ { lat: startLoc.lat, lng: startLoc.lng },
+ { lat: Number(shelter.lat), lng: Number(shelter.lng) }
+ ];
+ const { segments, totalMeters } = buildRouteSegments(fallbackPoints);
+ return { points: fallbackPoints, segments, totalMeters, isFallback: true };
+ }
+
+ const points = [{ lat: startLoc.lat, lng: startLoc.lng, id: startNode.id }];
+ for (const n of pathNodes) {
+ points.push({ lat: n.lat, lng: n.lng, id: n.id });
+ }
+ points.push({ lat: Number(shelter.lat), lng: Number(shelter.lng), id: goalNode.id });
+
+ const { segments, totalMeters } = buildRouteSegments(points, graph);
+ return { points, segments, totalMeters, isFallback: false };
+ }
+
+ function renderRouteOnMap(route) {
+ routeOverlay.innerHTML = '';
+ if (!route || !route.points || route.points.length < 2) return;
+
+ const svgNS = 'http://www.w3.org/2000/svg';
+ const pctPoints = route.points.map(p => geoToPercent(p.lat, p.lng));
+ const pointsAttr = pctPoints.map(p => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(' ');
+
+ const outline = document.createElementNS(svgNS, 'polyline');
+ outline.setAttribute('points', pointsAttr);
+ outline.setAttribute('fill', 'none');
+ outline.setAttribute('stroke', '#ffffff');
+ outline.setAttribute('stroke-width', '0.45');
+ outline.setAttribute('stroke-linecap', 'round');
+ outline.setAttribute('stroke-linejoin', 'round');
+ outline.setAttribute('opacity', '0.85');
+
+ const line = document.createElementNS(svgNS, 'polyline');
+ line.setAttribute('points', pointsAttr);
+ line.setAttribute('fill', 'none');
+ line.setAttribute('stroke', route.isFallback ? '#ef4444' : '#2563eb');
+ line.setAttribute('stroke-width', '0.26');
+ line.setAttribute('stroke-linecap', 'round');
+ line.setAttribute('stroke-linejoin', 'round');
+ if (route.isFallback || travelMode === 'walk') {
+ line.setAttribute('stroke-dasharray', '0.5 0.4');
+ }
+
+ routeOverlay.appendChild(outline);
+ routeOverlay.appendChild(line);
+ }
+
+ function clearRoute() {
+ stopSimulation();
+ activeRoute = null;
+ routeOverlay.innerHTML = '';
+ document.getElementById('sim-box').style.display = 'none';
+ }
+
+ function setTravelMode(mode) {
+ travelMode = mode;
+ document.getElementById('btn-mode-walk').classList.toggle('active', mode === 'walk');
+ document.getElementById('btn-mode-drive').classList.toggle('active', mode === 'drive');
+
+ if (currentUserLocation && activeShelterData && activeShelterEl) {
+ openCard(activeShelterData, activeShelterEl);
+ }
+ }
+
+ // -------------------------------------------------------------
+ // Live Simulation Engine (Play / Pause / Fast-Forward)
+ // -------------------------------------------------------------
+ function getBaseSpeedMps() {
+ return travelMode === 'drive' ? DRIVE_SPEED_MPS : WALK_SPEED_MPS;
+ }
+
+ function positionUserMarkerAtDistance(metersAlongRoute) {
+ if (!activeRoute || activeRoute.points.length === 0) return;
+ const pts = activeRoute.points;
+ const segs = activeRoute.segments || [];
+
+ if (metersAlongRoute <= 0 || segs.length === 0) {
+ setUserMarkerGeo(pts[0].lat, pts[0].lng);
+ return;
+ }
+
+ for (let i = 0; i < segs.length; i++) {
+ const seg = segs[i];
+ if (metersAlongRoute <= seg.startDist + seg.length) {
+ const frac = (metersAlongRoute - seg.startDist) / seg.length;
+ const lat = seg.startLat + (seg.endLat - seg.startLat) * frac;
+ const lng = seg.startLng + (seg.endLng - seg.startLng) * frac;
+ setUserMarkerGeo(lat, lng);
+ return;
+ }
+ }
+
+ const last = pts[pts.length - 1];
+ setUserMarkerGeo(last.lat, last.lng);
+ }
+
+ function formatNavDistance(meters) {
+ const m = Math.max(0, meters || 0);
+ if (m >= 1000) {
+ return `${(m / 1000).toFixed(1)} km`;
+ }
+ return `${Math.round(m)} m`;
+ }
+
+ function updateNavOverviewBtn() {
+ const btn = document.getElementById('nav-btn-overview');
+ if (!btn) return;
+ const t = TRANSLATIONS[currentLang];
+ btn.innerText = navOverviewMode ? t.navOverview25D : t.navOverview2D;
+ btn.classList.toggle('active-overview', navOverviewMode);
+ btn.title = navOverviewMode ? t.navOverviewTo25DTitle : t.navOverviewTo2DTitle;
+ }
+
+ function updateSimUI(force = false) {
+ const t = TRANSLATIONS[currentLang];
+ const targetLabel = simState.running ? t.simPause : t.simPlay;
+ const playBtn = document.getElementById('btn-sim-play');
+ if (playBtn && playBtn.innerText !== targetLabel) {
+ playBtn.innerText = targetLabel;
+ }
+ const navPlayBtn = document.getElementById('nav-btn-play');
+ if (navPlayBtn && navPlayBtn.innerText !== targetLabel) {
+ navPlayBtn.innerText = targetLabel;
+ }
+
+ if (!activeRoute || activeRoute.totalMeters <= 0) return;
+
+ const ratio = Math.min(1, Math.max(0, simState.progressMeters / activeRoute.totalMeters));
+ const pct = Math.round(ratio * 100);
+ const remainingMeters = Math.max(0, Math.round(activeRoute.totalMeters - simState.progressMeters));
+ const widthPct = `${(ratio * 100).toFixed(2)}%`;
+
+ document.getElementById('sim-progress-fill').style.width = widthPct;
+ const navProgFill = document.getElementById('nav-progress-fill');
+ if (navProgFill) navProgFill.style.width = widthPct;
+
+ if (force || pct !== lastRenderedPct) {
+ lastRenderedPct = pct;
+ document.getElementById('sim-status-text').innerText = `${pct}%`;
+ }
+
+ const metersChanged = force || remainingMeters !== lastRenderedMeters;
+ if (metersChanged) {
+ lastRenderedMeters = remainingMeters;
+ const remainingSeconds = remainingMeters / getBaseSpeedMps();
+ const remainingMinutes = remainingMeters === 0 ? 0 : Math.max(1, Math.ceil(remainingSeconds / 60));
+
+ const distDiv = document.getElementById('card-distance');
+ if (activeRoute.isFallback) {
+ distDiv.innerText = t.distanceDirectText(remainingMeters, remainingMinutes);
+ } else if (travelMode === 'drive') {
+ distDiv.innerText = t.distanceDriveText(remainingMeters, remainingMinutes);
+ } else {
+ distDiv.innerText = t.distanceWalkText(remainingMeters, remainingMinutes);
+ }
+ }
+
+ if (viewport.classList.contains('nav-mode-active')) {
+ const minEl = document.getElementById('nav-eta-min');
+ const distEl = document.getElementById('nav-eta-dist');
+ const timeEl = document.getElementById('nav-eta-time');
+ if (metersChanged) {
+ const remainingSeconds = remainingMeters / getBaseSpeedMps();
+ const remainingMinutes = remainingMeters === 0 ? 0 : Math.max(1, Math.ceil(remainingSeconds / 60));
+ minEl.innerText = `${remainingMinutes} min`;
+ distEl.innerText = formatNavDistance(remainingMeters);
+ const arrival = new Date(Date.now() + remainingSeconds * 1000);
+ timeEl.innerText = arrival.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+ }
+
+ const segs = activeRoute.segments;
+ let currentSegIndex = 0;
+ for (let i = 0; i < segs.length; i++) {
+ if (simState.progressMeters <= segs[i].startDist + segs[i].length) {
+ currentSegIndex = i;
+ break;
+ }
+ }
+ const currentSeg = segs[currentSegIndex];
+ const nextSeg = segs[currentSegIndex + 1];
+ const distToNext = currentSeg ? Math.max(0, currentSeg.startDist + currentSeg.length - simState.progressMeters) : 0;
+
+ const iconEl = document.getElementById('nav-maneuver-icon');
+ const manDistEl = document.getElementById('nav-maneuver-dist');
+ const streetEl = document.getElementById('nav-maneuver-street');
+
+ if (currentSegIndex === segs.length - 1 && distToNext < 50) {
+ iconEl.innerText = '🏁';
+ manDistEl.innerText = formatNavDistance(distToNext);
+ streetEl.innerText = t.navArriveDest;
+ } else if (nextSeg) {
+ iconEl.innerText = nextSeg.turnIcon || '↑';
+ manDistEl.innerText = formatNavDistance(distToNext);
+ streetEl.innerText = nextSeg.name || t.navFollowRoad;
+ } else {
+ iconEl.innerText = '↑';
+ manDistEl.innerText = formatNavDistance(distToNext);
+ streetEl.innerText = currentSeg ? (currentSeg.name || t.navFollowRoad) : t.navFollowRoad;
+ }
+ updateNavOverviewBtn();
+ }
+ }
+
+ function normalizeAngle(deg) {
+            return ((deg % 360) + 360) % 360;
+        }
+
+        function shortestAngleDiff(fromDeg, toDeg) {
+            return ((normalizeAngle(toDeg) - normalizeAngle(fromDeg) + 540) % 360) - 180;
+        }
+
+        // Exakt lösare för cubic-bezier(0.22, 1, 0.36, 1)
+        function cubicBezierEase(x) {
+            if (x <= 0) return 0;
+            if (x >= 1) return 1;
+            const x1 = 0.22, y1 = 1.0, x2 = 0.36, y2 = 1.0;
+            const cx = 3 * x1;
+            const bx = 3 * (x2 - x1) - cx;
+            const ax = 1 - cx - bx;
+            const cy = 3 * y1;
+            const by = 3 * (y2 - y1) - cy;
+            const ay = 1 - cy - by;
+
+            const sampleX = (u) => ((ax * u + bx) * u + cx) * u;
+            const sampleDX = (u) => (3 * ax * u + 2 * bx) * u + cx;
+            const sampleY = (u) => ((ay * u + by) * u + cy) * u;
+
+            let u = x;
+            for (let i = 0; i < 6; i++) {
+                const err = sampleX(u) - x;
+                if (Math.abs(err) < 1e-6) break;
+                const d = sampleDX(u);
+                if (Math.abs(d) < 1e-6) break;
+                u = Math.max(0, Math.min(1, u - err / d));
+            }
+            if (Math.abs(sampleX(u) - x) > 1e-5) {
+                let lo = 0, hi = 1;
+                for (let i = 0; i < 12; i++) {
+                    const mid = (lo + hi) * 0.5;
+                    if (sampleX(mid) < x) lo = mid; else hi = mid;
+                }
+                u = (lo + hi) * 0.5;
+            }
+            return sampleY(u);
+        }
+
+        function getGeoAtDistance(metersAlongRoute) {
+            if (!activeRoute || !activeRoute.points || activeRoute.points.length === 0) return null;
+            const pts = activeRoute.points;
+            const segs = activeRoute.segments || [];
+            if (metersAlongRoute <= 0 || segs.length === 0) {
+                return { lat: pts[0].lat, lng: pts[0].lng };
+            }
+            for (let i = 0; i < segs.length; i++) {
+                const seg = segs[i];
+                if (metersAlongRoute <= seg.startDist + seg.length) {
+                    const frac = seg.length > 0 ? (metersAlongRoute - seg.startDist) / seg.length : 0;
+                    return {
+                        lat: seg.startLat + (seg.endLat - seg.startLat) * frac,
+                        lng: seg.startLng + (seg.endLng - seg.startLng) * frac
+                    };
+                }
+            }
+            const last = pts[pts.length - 1];
+            return { lat: last.lat, lng: last.lng };
+        }
+
+        function getLookAheadHeading(metersAlongRoute, lookAheadMeters = 18) {
+            if (!activeRoute || !activeRoute.segments || activeRoute.segments.length === 0) {
+                return currentUserHeadingDeg;
+            }
+            const clampedCurr = Math.max(0, Math.min(activeRoute.totalMeters, metersAlongRoute));
+            const aheadDist = Math.min(activeRoute.totalMeters, clampedCurr + lookAheadMeters);
+            const currPos = getGeoAtDistance(clampedCurr);
+            const aheadPos = getGeoAtDistance(aheadDist);
+
+            if (currPos && aheadPos) {
+                const span = calculateDistance(currPos.lat, currPos.lng, aheadPos.lat, aheadPos.lng);
+                if (span > 0.5) {
+                    return calculateBearing(currPos.lat, currPos.lng, aheadPos.lat, aheadPos.lng);
+                }
+            }
+
+            const segs = activeRoute.segments;
+            for (let i = 0; i < segs.length; i++) {
+                if (clampedCurr <= segs[i].startDist + segs[i].length) {
+                    return segs[i].bearing || 0;
+                }
+            }
+            return segs[segs.length - 1].bearing || 0;
+        }
+
+        function cancelCameraTransition() {
+            if (cameraTransitionRafId !== null) {
+                cancelAnimationFrame(cameraTransitionRafId);
+                cameraTransitionRafId = null;
+            }
+        }
+
+        function animateCameraTransition({ from, to, durationMs = 750, syncUserHeading = false, onComplete = null }) {
+ cancelCameraTransition();
+
+ const startState = {
+ tiltDeg: from.tiltDeg ?? cameraTiltDeg,
+ scale: from.scale ?? scale,
+ headingDeg: normalizeAngle(from.headingDeg ?? cameraHeadingDeg),
+ panX: from.panX ?? panX,
+ panY: from.panY ?? panY
+ };
+ const endState = {
+ tiltDeg: to.tiltDeg ?? startState.tiltDeg,
+ scale: to.scale ?? startState.scale,
+ headingDeg: normalizeAngle(to.headingDeg ?? startState.headingDeg),
+ panX: to.panX ?? startState.panX,
+ panY: to.panY ?? startState.panY
+ };
+ const headingDelta = shortestAngleDiff(startState.headingDeg, endState.headingDeg);
+ const duration = Math.max(1, durationMs);
+ let startTime = null;
+
+ function step(ts) {
+ if (startTime === null) startTime = ts;
+ const rawT = Math.min(1, (ts - startTime) / duration);
+ const eased = cubicBezierEase(rawT);
+
+ cameraTiltDeg = startState.tiltDeg + (endState.tiltDeg - startState.tiltDeg) * eased;
+ scale = startState.scale + (endState.scale - startState.scale) * eased;
+ cameraHeadingDeg = normalizeAngle(startState.headingDeg + headingDelta * eased);
+ if (syncUserHeading) {
+ currentUserHeadingDeg = cameraHeadingDeg;
+ }
+ panX = startState.panX + (endState.panX - startState.panX) * eased;
+ panY = startState.panY + (endState.panY - startState.panY) * eased;
+
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(${currentUserHeadingDeg.toFixed(3)}deg)`;
+ updateTransform();
+
+ if (rawT < 1) {
+ cameraTransitionRafId = requestAnimationFrame(step);
+ } else {
+ cameraTransitionRafId = null;
+ if (typeof onComplete === 'function') onComplete();
+ }
+ }
+
+ cameraTransitionRafId = requestAnimationFrame(step);
+ }
+
+ function recenterTo25DFollow() {
+ if (!viewport.classList.contains('nav-mode-active')) return;
+ navOverviewMode = false;
+ navAutoFollow = true;
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ updateNavOverviewBtn();
+
+ const targetHeading = getLookAheadHeading(simState.progressMeters, 18);
+ const targetScale = 2.35;
+ const targetPanX = viewport.clientWidth / 2 - userPxX * targetScale;
+ const targetPanY = viewport.clientHeight * 0.72 - userPxY * targetScale;
+
+ animateCameraTransition({
+ from: {
+ tiltDeg: cameraTiltDeg,
+ scale,
+ headingDeg: cameraHeadingDeg,
+ panX,
+ panY
+ },
+ to: {
+ tiltDeg: 45,
+ scale: targetScale,
+ headingDeg: targetHeading,
+ panX: targetPanX,
+ panY: targetPanY
+ },
+ durationMs: 550,
+ syncUserHeading: false,
+ onComplete: () => {
+ if (navAutoFollow && !navOverviewMode) {
+ cameraHeadingDeg = currentUserHeadingDeg;
+ panX = viewport.clientWidth / 2 - userPxX * scale;
+ panY = viewport.clientHeight * 0.72 - userPxY * scale;
+ updateTransform();
+ }
+ }
+ });
+ }
+
+ function toggleNavOverview() {
+ if (!viewport.classList.contains('nav-mode-active') || !activeRoute || !activeRoute.points || activeRoute.points.length < 2) return;
+
+ if (navOverviewMode) {
+ recenterTo25DFollow();
+ return;
+ }
+
+ navOverviewMode = true;
+ navAutoFollow = false;
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ updateNavOverviewBtn();
+
+ const mapW = displayedMap.clientWidth || 2200;
+ const mapH = displayedMap.clientHeight || 941;
+ let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+ for (const p of activeRoute.points) {
+ const pct = geoToPercent(p.lat, p.lng);
+ const px = (pct.x / 100) * mapW;
+ const py = (pct.y / 100) * mapH;
+ if (px < minX) minX = px;
+ if (px > maxX) maxX = px;
+ if (py < minY) minY = py;
+ if (py > maxY) maxY = py;
+ }
+
+ const routeW = Math.max(40, maxX - minX);
+ const routeH = Math.max(40, maxY - minY);
+ const topPad = 160;
+ const bottomPad = 120;
+ const sidePad = 48;
+ const availW = Math.max(120, viewport.clientWidth - sidePad * 2);
+ const availH = Math.max(120, viewport.clientHeight - topPad - bottomPad);
+ const fitScale = Math.min(2.0, Math.max(0.35, Math.min(availW / routeW, availH / routeH)));
+ const centerPxX = (minX + maxX) / 2;
+ const centerPxY = (minY + maxY) / 2;
+ const targetPanX = (viewport.clientWidth / 2) - centerPxX * fitScale;
+ const targetPanY = (topPad + availH / 2) - centerPxY * fitScale;
+
+ animateCameraTransition({
+ from: {
+ tiltDeg: cameraTiltDeg,
+ scale,
+ headingDeg: cameraHeadingDeg,
+ panX,
+ panY
+ },
+ to: {
+ tiltDeg: 0,
+ scale: fitScale,
+ headingDeg: 0,
+ panX: targetPanX,
+ panY: targetPanY
+ },
+ durationMs: 550,
+ syncUserHeading: false
+ });
+ }
+
+ function transitionTo2DArrival(shelter, onComplete) {
+ clearLiveGPSWatch();
+ simState.running = false;
+ simState.lastTimestamp = null;
+ if (simState.rafId) {
+ cancelAnimationFrame(simState.rafId);
+ simState.rafId = null;
+ }
+ navAutoFollow = false;
+ navOverviewMode = false;
+ document.getElementById('nav-maneuver-banner').style.display = 'none';
+ document.getElementById('nav-bottom-panel').style.display = 'none';
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ updateNavOverviewBtn();
+
+ const mapW = displayedMap.clientWidth || 2200;
+ const mapH = displayedMap.clientHeight || 941;
+ const targetScale = 1.85;
+ let targetPxX = userPxX;
+ let targetPxY = userPxY;
+
+ const targetShelter = shelter || activeShelterData;
+ if (targetShelter) {
+ if (typeof targetShelter.xPercent === 'number' && typeof targetShelter.yPercent === 'number') {
+ targetPxX = (targetShelter.xPercent / 100) * mapW;
+ targetPxY = (targetShelter.yPercent / 100) * mapH;
+ } else if (typeof targetShelter.lat === 'number' && typeof targetShelter.lng === 'number') {
+ const pct = geoToPercent(targetShelter.lat, targetShelter.lng);
+ targetPxX = (pct.x / 100) * mapW;
+ targetPxY = (pct.y / 100) * mapH;
+ }
+ }
+
+ const targetPanX = (viewport.clientWidth / 2) - targetPxX * targetScale;
+ const targetPanY = (viewport.clientHeight / 2) - targetPxY * targetScale;
+
+ animateCameraTransition({
+ from: {
+ tiltDeg: cameraTiltDeg,
+ scale,
+ headingDeg: cameraHeadingDeg,
+ panX,
+ panY
+ },
+ to: {
+ tiltDeg: 0,
+ scale: targetScale,
+ headingDeg: 0,
+ panX: targetPanX,
+ panY: targetPanY
+ },
+ durationMs: 750,
+ syncUserHeading: true,
+ onComplete: () => {
+ document.body.classList.remove('nav-hud-active');
+ viewport.classList.remove('nav-mode-active');
+ cameraTiltDeg = 0;
+ cameraHeadingDeg = 0;
+ currentUserHeadingDeg = 0;
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(0deg)`;
+ updateTransform();
+ updateSimUI(true);
+ if (typeof onComplete === 'function') onComplete();
+ }
+ });
+ }
+ window.transitionTo2DArrival = transitionTo2DArrival;
+
+ function simulationStep(timestamp) {
+ if (!simState.running || !activeRoute) return;
+
+ if (simState.lastTimestamp !== null) {
+ const dtSec = Math.min(0.1, (timestamp - simState.lastTimestamp) / 1000);
+ simState.progressMeters += dtSec * getBaseSpeedMps() * simState.speedMultiplier;
+
+ if (simState.progressMeters >= activeRoute.totalMeters) {
+ simState.progressMeters = activeRoute.totalMeters;
+ positionUserMarkerAtDistance(simState.progressMeters);
+ updateSimUI(true);
+ transitionTo2DArrival(activeShelterData, () => {
+ showToast(TRANSLATIONS[currentLang].toastArrived);
+ openArrivalModal(activeShelterData);
+ });
+ return;
+ }
+
+ const targetHeading = getLookAheadHeading(simState.progressMeters, 18);
+ const diff = shortestAngleDiff(currentUserHeadingDeg, targetHeading);
+ const dampingRate = Math.min(12, 3.8 * Math.sqrt(simState.speedMultiplier));
+ const smoothStep = diff * (1 - Math.exp(-dampingRate * dtSec));
+ const maxDegPerSec = Math.min(300, 75 * simState.speedMultiplier);
+ const maxStep = maxDegPerSec * dtSec;
+ const clampedStep = Math.max(-maxStep, Math.min(maxStep, smoothStep));
+ currentUserHeadingDeg = normalizeAngle(currentUserHeadingDeg + clampedStep);
+
+ positionUserMarkerAtDistance(simState.progressMeters);
+
+ if (!navOverviewMode && cameraTransitionRafId === null) {
+ cameraHeadingDeg = currentUserHeadingDeg;
+ if (navAutoFollow) {
+ panX = viewport.clientWidth / 2 - userPxX * scale;
+ panY = viewport.clientHeight * 0.72 - userPxY * scale;
+ }
+ }
+ updateTransform();
+ updateSimUI(false);
+ }
+
+ simState.lastTimestamp = timestamp;
+ simState.rafId = requestAnimationFrame(simulationStep);
+ }
+
+ async function requestScreenWakeLock() {
+ if (!('wakeLock' in navigator) || screenWakeLock !== null) return;
+ try {
+ screenWakeLock = await navigator.wakeLock.request('screen');
+ screenWakeLock.addEventListener('release', () => {
+ screenWakeLock = null;
+ });
+ } catch (_) {}
+ }
+
+ function releaseScreenWakeLock() {
+ if (screenWakeLock !== null) {
+ screenWakeLock.release().catch(() => {});
+ screenWakeLock = null;
+ }
+ }
+
+ document.addEventListener('visibilitychange', () => {
+ if (document.visibilityState === 'visible' && navSource === 'gps' && gpsWatchId !== null) {
+ requestScreenWakeLock();
+ }
+ });
+
+ function updateLiveGpsBadge(state = 'ready', accuracy = null) {
+ const t = TRANSLATIONS[currentLang];
+ const badge = document.getElementById('nav-live-gps-badge');
+ const label = document.getElementById('nav-live-gps-text');
+ if (!badge || !label) return;
+ badge.classList.remove('searching', 'error');
+ if (state === 'searching') {
+ badge.classList.add('searching');
+ label.innerText = t.navLiveGpsSearching;
+ } else if (state === 'error') {
+ badge.classList.add('error');
+ label.innerText = t.navLiveGpsError;
+ } else if (typeof accuracy === 'number' && accuracy > 35) {
+ badge.classList.add('searching');
+ label.innerText = t.navLiveGpsWeak(accuracy);
+ } else {
+ label.innerText = t.navLiveGpsReady(accuracy);
+ }
+ }
+
+ function syncNavHudSourceUI() {
+ const isGps = navSource === 'gps';
+ const badge = document.getElementById('nav-live-gps-badge');
+ const playBtn = document.getElementById('nav-btn-play');
+ const speedGrp = document.getElementById('nav-speed-group');
+ if (badge) badge.style.display = isGps ? 'inline-flex' : 'none';
+ if (playBtn) playBtn.style.display = isGps ? 'none' : 'inline-flex';
+ if (speedGrp) speedGrp.style.display = isGps ? 'none' : 'inline-flex';
+ if (isGps) {
+ updateLiveGpsBadge(gpsHasFix ? 'ready' : 'searching', gpsLastAccuracy);
+ }
+ }
+
+ function clearLiveGPSWatch() {
+ if (gpsWatchId !== null && navigator.geolocation) {
+ navigator.geolocation.clearWatch(gpsWatchId);
+ gpsWatchId = null;
+ }
+ releaseScreenWakeLock();
+ gpsHasFix = false;
+ gpsLastAccuracy = null;
+ offRouteConsecutiveCount = 0;
+ navSource = 'sim';
+ syncNavHudSourceUI();
+ }
+
+ function getScreenOrientationAngle() {
+ if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+ return window.screen.orientation.angle;
+ }
+ if (typeof window.orientation === 'number') {
+ return window.orientation;
+ }
+ return 0;
+ }
+
+ function handleDeviceOrientation(e) {
+ let rawHeading = null;
+ if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)) {
+ rawHeading = e.webkitCompassHeading;
+ } else if (typeof e.alpha === 'number' && Number.isFinite(e.alpha)) {
+ if (e.absolute === false && 'ondeviceorientationabsolute' in window) return;
+ rawHeading = (360 - e.alpha + getScreenOrientationAngle()) % 360;
+ }
+ if (rawHeading === null) return;
+
+ const rad = (normalizeAngle(rawHeading) * Math.PI) / 180;
+ const s = Math.sin(rad);
+ const c = Math.cos(rad);
+ const alpha = 0.22; // Cirkulärt lågpassfilter mot mobiljitter
+ if (compassSinAvg === null || compassCosAvg === null) {
+ compassSinAvg = s;
+ compassCosAvg = c;
+ } else {
+ compassSinAvg = compassSinAvg * (1 - alpha) + s * alpha;
+ compassCosAvg = compassCosAvg * (1 - alpha) + c * alpha;
+ }
+ compassHeadingDeg = normalizeAngle((Math.atan2(compassSinAvg, compassCosAvg) * 180) / Math.PI);
+ }
+
+ function requestCompassPermissionIfNeeded() {
+ if (compassListenerAttached) return;
+ const attach = () => {
+ if (compassListenerAttached) return;
+ compassListenerAttached = true;
+ if ('ondeviceorientationabsolute' in window) {
+ window.addEventListener('deviceorientationabsolute', handleDeviceOrientation, true);
+ } else if ('ondeviceorientation' in window) {
+ window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+ }
+ };
+ if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+ DeviceOrientationEvent.requestPermission()
+ .then((state) => { if (state === 'granted') attach(); })
+ .catch(() => {});
+ } else {
+ attach();
+ }
+ }
+
+ // Sekvensmedveten ortogonal ruttprojektion (undviker att hoppa över U-svängar/kvarter)
+ function projectOntoRoute(lat, lng, route, expectedMeters = 0) {
+ if (!route || !Array.isArray(route.segments) || route.segments.length === 0) return null;
+ const cosLat = Math.cos((lat * Math.PI) / 180);
+ const mPerDegLat = 111320;
+ const mPerDegLng = 111320 * cosLat;
+
+ let best = null;
+ for (let i = 0; i < route.segments.length; i++) {
+ const seg = route.segments[i];
+ const ax = (seg.startLng - lng) * mPerDegLng;
+ const ay = (seg.startLat - lat) * mPerDegLat;
+ const bx = (seg.endLng - lng) * mPerDegLng;
+ const by = (seg.endLat - lat) * mPerDegLat;
+ const dx = bx - ax;
+ const dy = by - ay;
+ const lenSq = dx * dx + dy * dy;
+ let t = lenSq > 0 ? (-(ax * dx + ay * dy) / lenSq) : 0;
+ t = Math.max(0, Math.min(1, t));
+
+ const projX = ax + t * dx;
+ const projY = ay + t * dy;
+ const distFromSeg = Math.hypot(projX, projY);
+ const candidateMeters = seg.startDist + t * seg.length;
+
+ // Straffa hopp långt framåt eller bakåt i rutten vid korsande gator
+ const progressJump = Math.abs(candidateMeters - expectedMeters);
+ const jumpPenalty = progressJump > 120 ? (progressJump - 120) * 0.15 : 0;
+ const score = distFromSeg + jumpPenalty;
+
+ if (!best || score < best.score) {
+ best = {
+ score,
+ distanceFromRouteMeters: distFromSeg,
+ metersAlongRoute: candidateMeters,
+ snappedLat: seg.startLat + t * (seg.endLat - seg.startLat),
+ snappedLng: seg.startLng + t * (seg.endLng - seg.startLng),
+ segmentIndex: i,
+ segmentBearing: seg.bearing || 0
+ };
+ }
+ }
+ return best;
+ }
+
+ function findNearestAllowedShelter(userLat, userLng) {
+ let nearest = null;
+ let shortDist = Infinity;
+ shelterDataList.forEach((s) => {
+ const cap = getShelterCapacity(s);
+ if (isAccessibilityFilterActive && !isShelterAccessible(s)) return;
+ if (activeCapacityTier === 'small' && cap >= 100) return;
+ if (activeCapacityTier === 'large' && cap <= 500) return;
+ const d = calculateDistance(userLat, userLng, s.lat, s.lng);
+ s.distanceToUser = d;
+ if (d < shortDist) {
+ shortDist = d;
+ nearest = s;
+ }
+ });
+ return nearest;
+ }
+
+ function activate25DHUDForLocation(shelter, loc, animateEntry = true) {
+ activeShelterData = shelter;
+ const el = document.querySelector(`.shelter-hotspot[data-id="${shelter.id}"]`);
+ if (el) {
+ if (activeShelterEl) activeShelterEl.classList.remove('selected');
+ activeShelterEl = el;
+ el.classList.add('selected');
+ }
+ currentUserLocation = loc;
+ syncAdminUserInputs(loc.lat, loc.lng);
+ activeRoute = computeRoute(loc, shelter);
+ renderRouteOnMap(activeRoute);
+ simState.progressMeters = 0;
+ setUserMarkerGeo(loc.lat, loc.lng);
+ userMarker.style.display = 'block';
+
+ navOverviewMode = false;
+ navAutoFollow = true;
+ document.body.classList.add('nav-hud-active');
+ viewport.classList.add('nav-mode-active');
+ document.getElementById('nav-maneuver-banner').style.display = 'flex';
+ document.getElementById('nav-bottom-panel').style.display = 'flex';
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ syncNavHudSourceUI();
+ updateSimUI(true);
+
+ const initialHeading = compassHeadingDeg !== null ? compassHeadingDeg : getLookAheadHeading(0, 18);
+ const targetScale = 2.35;
+ const targetPanX = viewport.clientWidth / 2 - userPxX * targetScale;
+ const targetPanY = viewport.clientHeight * 0.72 - userPxY * targetScale;
+
+ if (animateEntry) {
+ animateCameraTransition({
+ from: { tiltDeg: cameraTiltDeg, scale, headingDeg: cameraHeadingDeg, panX, panY },
+ to: { tiltDeg: 45, scale: targetScale, headingDeg: initialHeading, panX: targetPanX, panY: targetPanY },
+ durationMs: 750,
+ syncUserHeading: true
+ });
+ } else {
+ cameraTiltDeg = 45;
+ scale = targetScale;
+ cameraHeadingDeg = initialHeading;
+ currentUserHeadingDeg = initialHeading;
+ panX = targetPanX;
+ panY = targetPanY;
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(${currentUserHeadingDeg.toFixed(3)}deg)`;
+ updateTransform();
+ }
+ }
+
+ function handleLiveGPSPosition(pos) {
+ if (navSource !== 'gps') return;
+ const t = TRANSLATIONS[currentLang];
+ const rawLat = pos.coords.latitude;
+ const rawLng = pos.coords.longitude;
+ const accuracy = typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : null;
+
+ gpsLastAccuracy = accuracy;
+ updateLiveGpsBadge('ready', accuracy);
+
+ // Om start skedde utan initial fix: välj närmaste skyddsrum och starta 2.5D nu
+ if (!gpsHasFix) {
+ gpsHasFix = true;
+ if (rawLat > HALMSTAD_GEO.north || rawLat < HALMSTAD_GEO.south || rawLng > HALMSTAD_GEO.east || rawLng < HALMSTAD_GEO.west) {
+ showToast(t.toastOutsideBounds, true);
+ stopSimulation();
+ return;
+ }
+ const target = activeShelterData || findNearestAllowedShelter(rawLat, rawLng);
+ if (!target) {
+ showToast(t.toastNoMatch, true);
+ stopSimulation();
+ return;
+ }
+ activate25DHUDForLocation(target, { lat: rawLat, lng: rawLng }, true);
+ }
+
+ if (!activeShelterData) return;
+ currentUserLocation = { lat: rawLat, lng: rawLng };
+ syncAdminUserInputs(rawLat, rawLng);
+
+ const directDistToShelter = calculateDistance(rawLat, rawLng, Number(activeShelterData.lat), Number(activeShelterData.lng));
+ const arrivalThreshold = accuracy !== null && accuracy <= 20 ? 15 : 18;
+ if (directDistToShelter <= arrivalThreshold) {
+ setUserMarkerGeo(Number(activeShelterData.lat), Number(activeShelterData.lng));
+ if (activeRoute) simState.progressMeters = activeRoute.totalMeters;
+ updateSimUI(true);
+ const arrivedShelter = activeShelterData;
+ transitionTo2DArrival(arrivedShelter, () => {
+ showToast(t.toastArrived);
+ openArrivalModal(arrivedShelter);
+ });
+ return;
+ }
+
+ if (!activeRoute) {
+ activeRoute = computeRoute(currentUserLocation, activeShelterData);
+ renderRouteOnMap(activeRoute);
+ }
+
+ let proj = projectOntoRoute(rawLat, rawLng, activeRoute, simState.progressMeters);
+ const isAccurateEnough = (accuracy === null || accuracy <= 35);
+
+ if (proj && proj.distanceFromRouteMeters > 35 && isAccurateEnough) {
+ offRouteConsecutiveCount++;
+ const now = Date.now();
+ if (offRouteConsecutiveCount >= 2 && (now - lastRerouteTimestamp) > 5000) {
+ offRouteConsecutiveCount = 0;
+ lastRerouteTimestamp = now;
+ showToast(t.toastRerouting);
+ activeRoute = computeRoute(currentUserLocation, activeShelterData);
+ renderRouteOnMap(activeRoute);
+ proj = projectOntoRoute(rawLat, rawLng, activeRoute, 0);
+ }
+ } else {
+ offRouteConsecutiveCount = 0;
+ }
+
+ if (proj && proj.distanceFromRouteMeters <= 25) {
+ setUserMarkerGeo(proj.snappedLat, proj.snappedLng);
+ simState.progressMeters = proj.metersAlongRoute;
+ } else {
+ setUserMarkerGeo(rawLat, rawLng);
+ if (activeRoute) {
+ simState.progressMeters = Math.max(0, activeRoute.totalMeters - directDistToShelter);
+ }
+ }
+
+ let targetHeading = null;
+ const speed = typeof pos.coords.speed === 'number' ? pos.coords.speed : 0;
+ const gpsHeading = pos.coords.heading;
+ if (speed > 0.8 && typeof gpsHeading === 'number' && Number.isFinite(gpsHeading)) {
+ targetHeading = gpsHeading;
+ } else if (compassHeadingDeg !== null) {
+ targetHeading = compassHeadingDeg;
+ } else {
+ targetHeading = getLookAheadHeading(simState.progressMeters, 18);
+ }
+
+ const diff = shortestAngleDiff(currentUserHeadingDeg, targetHeading);
+ currentUserHeadingDeg = normalizeAngle(currentUserHeadingDeg + diff * 0.42);
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(${currentUserHeadingDeg.toFixed(3)}deg)`;
+
+ if (!navOverviewMode && cameraTransitionRafId === null) {
+ cameraHeadingDeg = currentUserHeadingDeg;
+ if (navAutoFollow) {
+ panX = viewport.clientWidth / 2 - userPxX * scale;
+ panY = viewport.clientHeight * 0.72 - userPxY * scale;
+ }
+ }
+ updateTransform();
+ updateSimUI(true);
+ }
+
+ function startLiveGPSNavigation(targetShelter = null, initialFix = null) {
+ const t = TRANSLATIONS[currentLang];
+ if (!navigator.geolocation) {
+ return showToast(t.toastGpsUnsupported, true);
+ }
+ if (shelterDataList.length === 0) {
+ return showToast(t.toastLoading, true);
+ }
+
+ stopSimulation();
+ requestCompassPermissionIfNeeded();
+ requestScreenWakeLock();
+
+ navSource = 'gps';
+ gpsHasFix = false;
+ gpsLastAccuracy = null;
+ offRouteConsecutiveCount = 0;
+
+ const chosenShelter = targetShelter || activeShelterData;
+ if (chosenShelter) {
+ activeShelterData = chosenShelter;
+ }
+
+ if (initialFix) {
+ gpsHasFix = true;
+ const shelter = chosenShelter || findNearestAllowedShelter(initialFix.lat, initialFix.lng);
+ if (!shelter) {
+ clearLiveGPSWatch();
+ return showToast(t.toastNoMatch, true);
+ }
+ activate25DHUDForLocation(shelter, initialFix, true);
+ } else {
+ // Öppna HUD i sökande läge direkt vid användarklick så WakeLock/kompass behålls
+ navOverviewMode = false;
+ navAutoFollow = true;
+ document.body.classList.add('nav-hud-active');
+ viewport.classList.add('nav-mode-active');
+ document.getElementById('nav-maneuver-banner').style.display = 'flex';
+ document.getElementById('nav-bottom-panel').style.display = 'flex';
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ syncNavHudSourceUI();
+ updateLiveGpsBadge('searching', null);
+ showToast(t.toastGpsSearching);
+ }
+
+ gpsWatchId = navigator.geolocation.watchPosition(
+ handleLiveGPSPosition,
+ () => {
+ updateLiveGpsBadge('error', null);
+ showToast(t.toastGpsDenied, true);
+ },
+ { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 }
+ );
+
+ if (initialFix) {
+ showToast(t.toastGpsTracking);
+ }
+ }
+
+ function toggleSimulation() {
+ if (!activeRoute) return;
+ clearLiveGPSWatch();
+ if (simState.progressMeters >= activeRoute.totalMeters) {
+ simState.progressMeters = 0;
+ }
+ simState.running = !simState.running;
+ simState.lastTimestamp = null;
+
+ if (simState.running) {
+ const alreadyInNav = viewport.classList.contains('nav-mode-active');
+ document.body.classList.add('nav-hud-active');
+ viewport.classList.add('nav-mode-active');
+ document.getElementById('nav-maneuver-banner').style.display = 'flex';
+ document.getElementById('nav-bottom-panel').style.display = 'flex';
+
+ if (!alreadyInNav) {
+ navOverviewMode = false;
+ navAutoFollow = true;
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ positionUserMarkerAtDistance(simState.progressMeters);
+ const initialRouteHeading = getLookAheadHeading(simState.progressMeters, 18);
+ const targetScale = 2.35;
+ const targetPanX = viewport.clientWidth / 2 - userPxX * targetScale;
+ const targetPanY = viewport.clientHeight * 0.72 - userPxY * targetScale;
+
+ animateCameraTransition({
+ from: {
+ tiltDeg: cameraTiltDeg,
+ scale,
+ headingDeg: cameraHeadingDeg,
+ panX,
+ panY
+ },
+ to: {
+ tiltDeg: 45,
+ scale: targetScale,
+ headingDeg: initialRouteHeading,
+ panX: targetPanX,
+ panY: targetPanY
+ },
+ durationMs: 750,
+ syncUserHeading: true,
+ onComplete: () => {
+ if (!simState.running || !activeRoute) return;
+ simState.lastTimestamp = null;
+ simState.rafId = requestAnimationFrame(simulationStep);
+ }
+ });
+ } else {
+ simState.rafId = requestAnimationFrame(simulationStep);
+ }
+ } else {
+ cancelCameraTransition();
+ if (simState.rafId) cancelAnimationFrame(simState.rafId);
+ simState.rafId = null;
+ }
+ updateSimUI(true);
+ }
+
+ function stopSimulation() {
+ clearLiveGPSWatch();
+ cancelCameraTransition();
+ simState.running = false;
+ simState.lastTimestamp = null;
+ if (simState.rafId) {
+ cancelAnimationFrame(simState.rafId);
+ simState.rafId = null;
+ }
+ navAutoFollow = false;
+ navOverviewMode = false;
+ cameraTiltDeg = 0;
+ cameraHeadingDeg = 0;
+ currentUserHeadingDeg = 0;
+ document.body.classList.remove('nav-hud-active');
+ viewport.classList.remove('nav-mode-active');
+ document.getElementById('nav-maneuver-banner').style.display = 'none';
+ document.getElementById('nav-bottom-panel').style.display = 'none';
+ document.getElementById('nav-recenter-btn').style.display = 'none';
+ if (currentUserLocation || activeRoute) {
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(0deg)`;
+ }
+ updateNavOverviewBtn();
+ updateTransform();
+ updateSimUI(true);
+ }
+
+ function resetSimulation() {
+ stopSimulation();
+ simState.progressMeters = 0;
+ if (currentUserLocation) {
+ setUserMarkerGeo(currentUserLocation.lat, currentUserLocation.lng);
+ }
+ updateSimUI(true);
+ }
+
+ function setSimSpeed(multiplier) {
+ simState.speedMultiplier = multiplier;
+ document.querySelectorAll('.sim-btn[data-speed]').forEach(btn => {
+ btn.classList.toggle('active-speed', Number(btn.dataset.speed) === multiplier);
+ });
+ document.querySelectorAll('.nav-speed-btn[data-nav-speed]').forEach(btn => {
+ btn.classList.toggle('active-speed', Number(btn.dataset.navSpeed) === multiplier);
+ });
+ }
+
+ // -------------------------------------------------------------
+ // Language Switcher Engine
+ // -------------------------------------------------------------
+ function toggleLanguage() {
+ currentLang = (currentLang === 'sv') ? 'en' : 'sv';
+ applyTranslations();
+ }
+
+ function applyTranslations() {
+ const t = TRANSLATIONS[currentLang];
+ document.documentElement.lang = currentLang;
+
+ document.getElementById('ui-brand-title').innerText = t.brandTitle;
+ document.getElementById('btn-lang').innerText = t.langToggleBtn;
+ document.getElementById('btn-about').innerText = t.aboutBtn;
+ btnTheme.innerText = isDarkMode ? t.themeLight : t.themeDark;
+ document.getElementById('btn-mode-walk').innerText = t.modeWalk;
+ document.getElementById('btn-mode-drive').innerText = t.modeDrive;
+ document.getElementById('btn-filter-access').innerText = t.filterAccess;
+ document.getElementById('btn-gps-main').innerText = t.nearestBtn;
+
+ document.getElementById('geo-modal-title').innerText = t.geoTitle;
+ document.getElementById('geo-modal-desc').innerText = t.geoDesc;
+ document.getElementById('btn-modal-gps').innerText = t.geoGps;
+ document.getElementById('btn-modal-cancel').innerText = t.geoCancel;
+
+ document.getElementById('about-modal-title').innerText = t.aboutTitle;
+ document.getElementById('about-modal-body').innerHTML = t.aboutBody;
+ document.getElementById('btn-about-close').innerText = t.aboutClose;
+
+ document.getElementById('card-image-label').innerText = t.mockupEntry;
+ document.getElementById('card-section-title').innerText = t.illustrativeTitle;
+ document.getElementById('lbl-capacity').innerText = t.capacity;
+ document.getElementById('lbl-sector').innerText = t.sector;
+ document.getElementById('lbl-lat').innerText = t.latitude;
+ document.getElementById('lbl-lng').innerText = t.longitude;
+ document.getElementById('lbl-navigate').innerText = t.navigateWith;
+ document.getElementById('lightbox-subtitle').innerText = t.lightboxSubtitle;
+
+ document.getElementById('lbl-sim-title').innerText = t.simTitle;
+ document.getElementById('btn-sim-reset').innerText = t.simReset;
+ const btnLiveGps = document.getElementById('btn-start-live-gps'); if (btnLiveGps) btnLiveGps.innerText = t.startLiveNavBtn;
+ const btnModalLive = document.getElementById('btn-modal-live-nav'); if (btnModalLive) btnModalLive.innerText = t.nearestLiveNavBtn;
+ if (navSource === 'gps') {
+ updateLiveGpsBadge(gpsHasFix ? 'ready' : 'searching', gpsLastAccuracy);
+ }
+ const btnStop = document.getElementById('nav-btn-stop'); if (btnStop) btnStop.innerText = t.navStop;
+ const recenterLbl = document.getElementById('nav-recenter-label'); if (recenterLbl) recenterLbl.innerText = t.navRecenter;
+ const remLbl = document.getElementById('nav-lbl-remaining'); if (remLbl) remLbl.innerText = t.navRemainingLabel;
+ const distLbl = document.getElementById('nav-lbl-distance'); if (distLbl) distLbl.innerText = t.navDistanceLabel;
+ const etaLbl = document.getElementById('nav-lbl-eta'); if (etaLbl) etaLbl.innerText = t.navEtaLabel;
+ updateNavOverviewBtn();
+ updateSimUI(true);
+
+ if (activeShelterData && activeShelterEl) {
+ openCard(activeShelterData, activeShelterEl);
+ }
+
+ const lb = document.getElementById('photo-lightbox');
+ if (lb.classList.contains('open') && activeShelterData) {
+ openLightbox();
+ }
+
+ const arrivalOverlay = document.getElementById('arrival-modal-overlay');
+ if (arrivalOverlay && arrivalOverlay.style.display === 'flex' && activeShelterData) {
+ openArrivalModal(activeShelterData);
+ }
+ }
+
+ // -------------------------------------------------------------
+ // Synthetic Capacity & Accessibility Engines
+ // -------------------------------------------------------------
+ function getShelterCapacity(s) {
+ return 50 + ((s.id * 137) % 750);
+ }
+
+ function isShelterAccessible(shelter) {
+ const profile = ENTRANCE_PROFILES[(shelter.id - 1) % ENTRANCE_PROFILES.length];
+ return !profile.access_sv.includes('⚠️');
+ }
+
+ function showToast(msg, isError = false) {
+ const toast = document.getElementById('toast-notification');
+ toast.innerHTML = msg;
+ toast.style.backgroundColor = isError ? '#ef4444' : 'var(--status-ready)';
+ toast.classList.add('show');
+ setTimeout(() => toast.classList.remove('show'), 3500);
+ }
+
+ function openAboutModal() { document.getElementById('about-modal-overlay').style.display = 'flex'; }
+ function closeAboutModal() { document.getElementById('about-modal-overlay').style.display = 'none'; }
+
+ function openArrivalModal(shelter) {
+ const target = shelter || activeShelterData;
+ if (!target) return;
+ const t = TRANSLATIONS[currentLang];
+ const p = ENTRANCE_PROFILES[(target.id - 1) % ENTRANCE_PROFILES.length];
+
+ document.getElementById('arrival-modal-title').innerText = t.arrivalTitle(target.id);
+ document.getElementById('arrival-modal-subtitle').innerText = t.arrivalSubtitle;
+ document.getElementById('arrival-img').src = p.file;
+ document.getElementById('arrival-photo-hint').innerText = t.arrivalPhotoHint;
+
+ const sb = document.getElementById('arrival-status');
+ if (p.status === 'ready') { sb.className = 'status-badge status-ready'; sb.innerHTML = t.statusReady; }
+ else if (p.status === 'prep') { sb.className = 'status-badge status-prep'; sb.innerHTML = t.statusPrep; }
+ else { sb.className = 'status-badge status-warn'; sb.innerHTML = t.statusWarn; }
+
+ document.getElementById('arrival-access').innerHTML = (currentLang === 'sv') ? p.access_sv : p.access_en;
+ document.getElementById('arrival-desc-title').innerText = t.illustrativeTitle;
+ document.getElementById('arrival-description').innerText = (currentLang === 'sv') ? p.description_sv : p.description_en;
+ document.getElementById('btn-arrival-ok').innerText = t.arrivalOkBtn;
+
+ document.getElementById('arrival-modal-overlay').style.display = 'flex';
+ }
+
+ function closeArrivalModal() {
+ document.getElementById('arrival-modal-overlay').style.display = 'none';
+ document.body.classList.remove('nav-hud-active');
+ viewport.classList.remove('nav-mode-active');
+ navOverviewMode = false;
+ cameraTiltDeg = 0;
+ cameraHeadingDeg = 0;
+ currentUserHeadingDeg = 0;
+ if (currentUserLocation || activeRoute) {
+ userMarker.style.transform = `translate3d(${userPxX.toFixed(3)}px, ${userPxY.toFixed(3)}px, 0) scale(var(--inv-scale)) rotateZ(0deg)`;
+ }
+ updateNavOverviewBtn();
+ updateTransform();
+ }
+
+ function toggleTheme() {
+ isDarkMode = !isDarkMode;
+ document.body.classList.toggle('dark-theme', isDarkMode);
+ const t = TRANSLATIONS[currentLang];
+ btnTheme.innerText = isDarkMode ? t.themeLight : t.themeDark;
+ updateMapSource();
+ }
+
+ let lastAppliedScale = null;
+
+ function updateMapSource() {
+  delete displayedMap.dataset.topoFallbackTried;
+  displayedMap.src = isDarkMode ? FILE_DARK : FILE_TOPO;
+ }
+
+ // -------------------------------------------------------------
+ // Multi-Filter Evaluation
+ // -------------------------------------------------------------
+ function applyFilters() {
+ let visibleCount = 0;
+ shelterDataList.forEach(s => {
+ const marker = document.querySelector(`.shelter-hotspot[data-id="${s.id}"]`);
+ if (!marker) return;
+
+ const cap = getShelterCapacity(s);
+ const passesAccess = !isAccessibilityFilterActive || isShelterAccessible(s);
+ 
+ let passesCap = true;
+ if (activeCapacityTier === 'small') passesCap = cap < 100;
+ else if (activeCapacityTier === 'large') passesCap = cap > 500;
+
+ const isVisible = passesAccess && passesCap;
+ marker.style.display = isVisible ? 'block' : 'none';
+ if (isVisible) visibleCount++;
+ });
+
+ if (activeShelterData) {
+ const activeCap = getShelterCapacity(activeShelterData);
+ const activeAccessOk = !isAccessibilityFilterActive || isShelterAccessible(activeShelterData);
+ const activeCapOk = (activeCapacityTier === 'all') ||
+ (activeCapacityTier === 'small' && activeCap < 100) ||
+ (activeCapacityTier === 'large' && activeCap > 500);
+
+ if (!activeAccessOk || !activeCapOk) closeCard();
+ }
+
+ return visibleCount;
+ }
+
+ function toggleAccessibilityFilter() {
+ isAccessibilityFilterActive = !isAccessibilityFilterActive;
+ document.getElementById('btn-filter-access').classList.toggle('active', isAccessibilityFilterActive);
+ const count = applyFilters();
+ showToast(TRANSLATIONS[currentLang].toastFilterCount(count));
+ }
+
+ function toggleCapacityTier(tier) {
+ const btnSmall = document.getElementById('btn-cap-small');
+ const btnLarge = document.getElementById('btn-cap-large');
+
+ if (activeCapacityTier === tier) {
+ activeCapacityTier = 'all';
+ btnSmall.classList.remove('active');
+ btnLarge.classList.remove('active');
+ } else {
+ activeCapacityTier = tier;
+ btnSmall.classList.toggle('active', tier === 'small');
+ btnLarge.classList.toggle('active', tier === 'large');
+ }
+
+ const count = applyFilters();
+ showToast(TRANSLATIONS[currentLang].toastFilterCount(count));
+ }
+
+ // -------------------------------------------------------------
+ // Pan & Zoom Engine (Focal Midpoint Pinch-to-Zoom)
+ // -------------------------------------------------------------
+ let scale = 0.75; 
+ let panX = 20; 
+ let panY = 20;
+ let isDragging = false; 
+ let startX = 0, startY = 0, dragDistance = 0;
+ 
+ let initialPinchDistance = null;
+ let lastMidpointX = 0;
+ let lastMidpointY = 0;
+
+ function updateTransform() {
+ if (viewport.classList.contains('nav-mode-active') || cameraTiltDeg > 0.001) {
+                mapPlane.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale}) translate(${userPxX}px, ${userPxY}px) rotateX(${cameraTiltDeg.toFixed(3)}deg) rotateZ(${-cameraHeadingDeg.toFixed(3)}deg) translate(${-userPxX}px, ${-userPxY}px)`;
+            } else {
+ mapPlane.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
+ }
+ if (scale !== lastAppliedScale) {
+ mapPlane.style.setProperty('--inv-scale', 1 / scale);
+ lastAppliedScale = scale;
+ }
+ if (adminPins.length > 0) renderAdminPinsAndLines();
+ }
+
+ function zoomBy(factor) {
+ const newScale = Math.min(Math.max(scale * factor, 0.2), 3.5);
+ const rect = viewport.getBoundingClientRect();
+ panX = (rect.width / 2) - ((rect.width / 2) - panX) * (newScale / scale);
+ panY = (rect.height / 2) - ((rect.height / 2) - panY) * (newScale / scale);
+ scale = newScale; 
+ updateTransform();
+ }
+
+ function resetView() { 
+ scale = 0.75; 
+ panX = 20; 
+ panY = 20; 
+ updateTransform(); 
+ }
+
+ viewport.addEventListener('mousedown', (e) => {
+ if (e.target.closest('.zoom-controls') || e.target.closest('#details-card') || e.target.closest('.glass-header') || e.target.closest('#admin-panel') || e.target.closest('.admin-pin') || e.target.closest('#nav-maneuver-banner') || e.target.closest('#nav-bottom-panel') || e.target.closest('#nav-recenter-btn')) return;
+ if (isAdminOpen && e.target.closest('#user-marker')) return;
+ isDragging = true; 
+ startX = e.clientX - panX; 
+ startY = e.clientY - panY; 
+ dragDistance = 0;
+ });
+
+ window.addEventListener('mousemove', (e) => {
+ if (draggingPinIndex !== null) {
+ e.preventDefault();
+ updateDraggedAdminPin(e.clientX, e.clientY);
+ return;
+ }
+ if (isDraggingUserMarker) {
+ e.preventDefault();
+ updateDraggedUserMarker(e.clientX, e.clientY);
+ return;
+ }
+ if (!isDragging) return;
+ const newX = e.clientX - startX; 
+ const newY = e.clientY - startY;
+ dragDistance += Math.abs(newX - panX) + Math.abs(newY - panY);
+ panX = newX; 
+ panY = newY; 
+ if (navAutoFollow && dragDistance > 10) {
+ cancelCameraTransition();
+ navAutoFollow = false;
+ document.getElementById('nav-recenter-btn').style.display = 'inline-flex';
+ }
+ updateTransform();
+ });
+
+ window.addEventListener('mouseup', (e) => { 
+ if (draggingPinIndex !== null) {
+ draggingPinIndex = null;
+ document.querySelectorAll('.admin-pin.dragging').forEach(el => el.classList.remove('dragging'));
+ return;
+ }
+ if (isDraggingUserMarker) {
+ isDraggingUserMarker = false;
+ userMarker.classList.remove('dragging');
+ if (currentUserLocation) {
+ findAndCenterNearestShelter(currentUserLocation.lat, currentUserLocation.lng);
+ }
+ return;
+ }
+ const wasDragging = isDragging;
+ isDragging = false;
+ if (wasDragging && dragDistance < 8 && !e.target.closest('.shelter-hotspot')) {
+ handleAdminMapClick(e.clientX, e.clientY);
+ }
+ });
+
+ viewport.addEventListener('wheel', (e) => {
+ e.preventDefault();
+ const newScale = Math.min(Math.max(scale * (e.deltaY < 0 ? 1.15 : 0.85), 0.2), 3.5);
+ const rect = viewport.getBoundingClientRect();
+ const mouseX = e.clientX - rect.left;
+ const mouseY = e.clientY - rect.top;
+
+ panX = mouseX - (mouseX - panX) * (newScale / scale);
+ panY = mouseY - (mouseY - panY) * (newScale / scale);
+ scale = newScale; 
+ if (viewport.classList.contains('nav-mode-active')) {
+ cancelCameraTransition();
+ navAutoFollow = false;
+ document.getElementById('nav-recenter-btn').style.display = 'inline-flex';
+ }
+ updateTransform();
+ }, { passive: false });
+
+ viewport.addEventListener('touchstart', (e) => {
+ if (e.target.closest('.zoom-controls') || e.target.closest('#details-card') || e.target.closest('.glass-header') || e.target.closest('#admin-panel') || e.target.closest('.admin-pin') || e.target.closest('#nav-maneuver-banner') || e.target.closest('#nav-bottom-panel') || e.target.closest('#nav-recenter-btn')) return;
+ if (isAdminOpen && e.target.closest('#user-marker')) return;
+ isDragging = true;
+
+ if (e.touches.length === 1) {
+ startX = e.touches[0].clientX - panX;
+ startY = e.touches[0].clientY - panY;
+ dragDistance = 0;
+ initialPinchDistance = null;
+ } else if (e.touches.length === 2) {
+ initialPinchDistance = Math.hypot(
+ e.touches[0].clientX - e.touches[1].clientX,
+ e.touches[0].clientY - e.touches[1].clientY
+ );
+
+ const rect = viewport.getBoundingClientRect();
+ lastMidpointX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
+ lastMidpointY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
+ }
+ }, { passive: false });
+
+ viewport.addEventListener('touchmove', (e) => {
+ if (draggingPinIndex !== null && e.touches.length === 1) {
+ e.preventDefault();
+ updateDraggedAdminPin(e.touches[0].clientX, e.touches[0].clientY);
+ return;
+ }
+ if (isDraggingUserMarker && e.touches.length === 1) {
+ e.preventDefault();
+ updateDraggedUserMarker(e.touches[0].clientX, e.touches[0].clientY);
+ return;
+ }
+ if (!isDragging) return;
+
+ if (e.touches.length === 1 && initialPinchDistance === null) {
+ e.preventDefault();
+ const newX = e.touches[0].clientX - startX;
+ const newY = e.touches[0].clientY - startY;
+ dragDistance += Math.abs(newX - panX) + Math.abs(newY - panY);
+ panX = newX; 
+ panY = newY; 
+ if (navAutoFollow && dragDistance > 10) {
+ cancelCameraTransition();
+ navAutoFollow = false;
+ document.getElementById('nav-recenter-btn').style.display = 'inline-flex';
+ }
+ updateTransform();
+ } else if (e.touches.length === 2) {
+ e.preventDefault();
+ dragDistance = 99;
+
+ const currentDistance = Math.hypot(
+ e.touches[0].clientX - e.touches[1].clientX,
+ e.touches[0].clientY - e.touches[1].clientY
+ );
+
+ const rect = viewport.getBoundingClientRect();
+ const currentMidX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
+ const currentMidY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
+
+ if (initialPinchDistance && initialPinchDistance > 0) {
+ const factor = currentDistance / initialPinchDistance;
+ const newScale = Math.min(Math.max(scale * factor, 0.2), 3.5);
+
+ panX = currentMidX - (currentMidX - panX) * (newScale / scale);
+ panY = currentMidY - (currentMidY - panY) * (newScale / scale);
+ panX += (currentMidX - lastMidpointX);
+ panY += (currentMidY - lastMidpointY);
+
+ scale = newScale;
+ if (viewport.classList.contains('nav-mode-active')) {
+ cancelCameraTransition();
+ navAutoFollow = false;
+ document.getElementById('nav-recenter-btn').style.display = 'inline-flex';
+ }
+ updateTransform();
+ }
+
+ initialPinchDistance = currentDistance;
+ lastMidpointX = currentMidX;
+ lastMidpointY = currentMidY;
+ }
+ }, { passive: false });
+
+ viewport.addEventListener('touchend', (e) => {
+ if (draggingPinIndex !== null && e.touches.length === 0) {
+ draggingPinIndex = null;
+ document.querySelectorAll('.admin-pin.dragging').forEach(el => el.classList.remove('dragging'));
+ return;
+ }
+ if (isDraggingUserMarker && e.touches.length === 0) {
+ isDraggingUserMarker = false;
+ userMarker.classList.remove('dragging');
+ if (currentUserLocation) {
+ findAndCenterNearestShelter(currentUserLocation.lat, currentUserLocation.lng);
+ }
+ return;
+ }
+ if (e.touches.length === 0) {
+ if (isDragging && dragDistance < 10 && e.changedTouches && e.changedTouches.length > 0 && !e.target.closest('.shelter-hotspot')) {
+ const tTouch = e.changedTouches[0];
+ handleAdminMapClick(tTouch.clientX, tTouch.clientY);
+ }
+ isDragging = false;
+ initialPinchDistance = null;
+ } else if (e.touches.length === 1) {
+ startX = e.touches[0].clientX - panX;
+ startY = e.touches[0].clientY - panY;
+ initialPinchDistance = null;
+ }
+ });
+ updateTransform();
+
+ // -------------------------------------------------------------
+ // Geolocation Engine
+ // -------------------------------------------------------------
+ function openGeoModal() { document.getElementById('geo-modal-overlay').style.display = 'flex'; }
+ function closeGeoModal() { document.getElementById('geo-modal-overlay').style.display = 'none'; }
+
+ function calculateDistance(lat1, lon1, lat2, lon2) {
+ const R = 6371e3, φ1 = lat1 * Math.PI/180, φ2 = lat2 * Math.PI/180;
+ const a = Math.sin((lat2-lat1)*Math.PI/360)**2 + Math.cos(φ1)*Math.cos(φ2)*Math.sin((lon2-lon1)*Math.PI/360)**2;
+ return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
+ }
+
+ function processUserLocation(lat, lng) {
+ closeGeoModal();
+ if (shelterDataList.length === 0) return showToast(TRANSLATIONS[currentLang].toastLoading, true);
+ setManualUserLocation(lat, lng, true);
+ }
+
+ function useRealGPS(autoStartNav = false) {
+ const t = TRANSLATIONS[currentLang];
+ if (!navigator.geolocation) return showToast(t.toastGpsUnsupported, true);
+ closeGeoModal();
+
+ if (autoStartNav) {
+ startLiveGPSNavigation(activeShelterData, null);
+ return;
+ }
+
+ showToast(t.toastGpsSearching);
+ navigator.geolocation.getCurrentPosition(
+ (pos) => {
+ const lat = pos.coords.latitude, lng = pos.coords.longitude;
+ if (lat > HALMSTAD_GEO.north || lat < HALMSTAD_GEO.south || lng > HALMSTAD_GEO.east || lng < HALMSTAD_GEO.west) {
+ showToast(t.toastOutsideBounds, true);
+ } else {
+ showToast(t.toastGpsFound);
+ processUserLocation(lat, lng);
+ }
+ },
+ () => { showToast(t.toastGpsDenied, true); },
+ { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+ );
+ }
+
+ function useRandomLocation() {
+ processUserLocation(
+ HALMSTAD_GEO.south + Math.random() * (HALMSTAD_GEO.north - HALMSTAD_GEO.south),
+ HALMSTAD_GEO.west + Math.random() * (HALMSTAD_GEO.east - HALMSTAD_GEO.west)
+ );
+ }
+
+ function findAndCenterNearestShelter(userLat, userLng) {
+ let nearest = null, shortDist = Infinity, el = null;
+ shelterDataList.forEach(s => {
+ const cap = getShelterCapacity(s);
+ if (isAccessibilityFilterActive && !isShelterAccessible(s)) return;
+ if (activeCapacityTier === 'small' && cap >= 100) return;
+ if (activeCapacityTier === 'large' && cap <= 500) return;
+
+ const d = calculateDistance(userLat, userLng, s.lat, s.lng);
+ s.distanceToUser = d;
+ if (d < shortDist) { shortDist = d; nearest = s; el = document.querySelector(`.shelter-hotspot[data-id="${s.id}"]`); }
+ });
+
+ if (nearest && el) {
+ scale = 1.8;
+ const mapW = displayedMap.clientWidth || 2200;
+ const mapH = displayedMap.clientHeight || 941;
+ panX = (viewport.clientWidth / 2) - ((nearest.xPercent / 100) * mapW * scale);
+ panY = (viewport.clientHeight / 2) - ((nearest.yPercent / 100) * mapH * scale);
+ updateTransform(); openCard(nearest, el);
+ } else {
+ showToast(TRANSLATIONS[currentLang].toastNoMatch, true);
+ }
+ }
+
+ // -------------------------------------------------------------
+ // JSON Loading (shelters.js) & Safe Boot
+ // -------------------------------------------------------------
+ function initApp() {
+ applyTranslations();
+ updateMapSource();
+ loadShelters();
+
+ document.getElementById('nav-btn-stop').addEventListener('click', stopSimulation);
+ document.getElementById('nav-recenter-btn').addEventListener('click', recenterTo25DFollow);
+ }
+
+ if (document.readyState === 'loading') {
+ window.addEventListener('DOMContentLoaded', initApp);
+ } else {
+ initApp();
+ }
+
+ function loadShelters() {
+ if (typeof SHELTER_DATA !== 'undefined' && Array.isArray(SHELTER_DATA)) {
+ shelterDataList = SHELTER_DATA;
+ calibrateGeoTransform(shelterDataList);
+ renderHotspots();
+ showToast(TRANSLATIONS[currentLang].toastReady(shelterDataList.length));
+ } else {
+ console.error("Kunde inte hitta variabeln SHELTER_DATA i shelters.js.");
+ showToast(TRANSLATIONS[currentLang].toastMissingJs, true);
+ }
+ }
+
+ // -------------------------------------------------------------
+ // SVG & UI Hooks
+ // -------------------------------------------------------------
+ function createSVG() { return `<svg viewBox="0 0 100 100"><rect x="5" y="5" width="90" height="90" rx="10" ry="10" fill="#ff9900" stroke="#ffffff" stroke-width="7" /><polygon points="50,22 82,78 18,78" fill="#003b7a" /></svg>`; }
+
+ function renderHotspots() {
+ document.querySelectorAll('.shelter-hotspot').forEach(el => el.remove());
+ shelterDataList.forEach((s) => {
+ const btn = document.createElement('div');
+ btn.className = 'shelter-hotspot';
+ btn.dataset.id = s.id;
+ btn.style.left = `${s.xPercent}%`;
+ btn.style.top = `${s.yPercent}%`;
+ btn.title = `Skyddsrum #${s.id}`;
+ btn.innerHTML = createSVG();
+ btn.addEventListener('click', (e) => {
+ if (dragDistance > 15) return;
+ e.stopPropagation();
+ openCard(s, btn);
+ });
+ mapPlane.appendChild(btn);
+ });
+ }
+
+ function openCard(s, el) {
+ const t = TRANSLATIONS[currentLang];
+ if (activeShelterEl) activeShelterEl.classList.remove('selected');
+ activeShelterEl = el; el.classList.add('selected');
+ activeShelterData = s;
+
+ const p = ENTRANCE_PROFILES[(s.id - 1) % ENTRANCE_PROFILES.length];
+ document.getElementById('card-img').src = p.file;
+
+ const sb = document.getElementById('card-status');
+ if (p.status === 'ready') { sb.className = 'status-badge status-ready'; sb.innerHTML = t.statusReady; } 
+ else if (p.status === 'prep') { sb.className = 'status-badge status-prep'; sb.innerHTML = t.statusPrep; } 
+ else { sb.className = 'status-badge status-warn'; sb.innerHTML = t.statusWarn; }
+
+ document.getElementById('card-access').innerHTML = (currentLang === 'sv') ? p.access_sv : p.access_en;
+ document.getElementById('card-entry-details').innerText = (currentLang === 'sv') ? p.description_sv : p.description_en;
+ 
+ const distDiv = document.getElementById('card-distance');
+ const simBox = document.getElementById('sim-box');
+
+ if (currentUserLocation) {
+ stopSimulation();
+ simState.progressMeters = 0;
+ setUserMarkerGeo(currentUserLocation.lat, currentUserLocation.lng);
+
+ activeRoute = computeRoute(currentUserLocation, s);
+ renderRouteOnMap(activeRoute);
+
+ distDiv.style.display = 'inline-block';
+ simBox.style.display = 'flex';
+ updateSimUI(true);
+ } else {
+ clearRoute();
+ distDiv.style.display = 'none';
+ }
+
+ const capacity = getShelterCapacity(s);
+ document.getElementById('card-id').innerHTML = `<span style="display:inline-block; width:22px; height:22px; vertical-align:middle;">${createSVG()}</span> #${s.id}`;
+ document.getElementById('card-capacity').innerText = `${capacity} (${t.syntheticLabel})`;
+ document.getElementById('card-property').innerText = `${((s.id % 12) + 1)}`;
+ document.getElementById('card-lat').innerText = Number(s.lat).toFixed(5);
+ document.getElementById('card-lng').innerText = Number(s.lng).toFixed(5);
+ 
+ document.getElementById('link-gmaps').href = `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`;
+ document.getElementById('link-amaps').href = `https://maps.apple.com/?ll=${s.lat},${s.lng}&q=Skyddsrum`;
+ document.getElementById('link-waze').href = `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`;
+ document.getElementById('link-geo').href = `geo:${s.lat},${s.lng}?q=${s.lat},${s.lng}(Skyddsrum)`;
+ 
+ document.getElementById('details-card').classList.add('show');
+ }
+
+ function closeCard() { 
+ document.getElementById('details-card').classList.remove('show'); 
+ if (activeShelterEl) activeShelterEl.classList.remove('selected'); 
+ clearRoute();
+ closeLightbox();
+ }
+
+ // -------------------------------------------------------------
+ // Lightbox Operations
+ // -------------------------------------------------------------
+ function openLightbox() {
+ if (!activeShelterData) return;
+ const t = TRANSLATIONS[currentLang];
+ const p = ENTRANCE_PROFILES[(activeShelterData.id - 1) % ENTRANCE_PROFILES.length];
+ 
+ document.getElementById('lightbox-img').src = p.file;
+ document.getElementById('lightbox-title').innerText = `${t.shelterPrefix} #${activeShelterData.id}`;
+ document.getElementById('lightbox-subtitle').innerText = t.lightboxSubtitle;
+ 
+ const desc = (currentLang === 'sv') ? p.description_sv : p.description_en;
+ document.getElementById('lightbox-caption').innerHTML = `<strong>${t.lightboxPrefix}</strong> ${desc}`;
+ 
+ const lb = document.getElementById('photo-lightbox');
+ lb.classList.add('open');
+ }
+
+ function closeLightbox() {
+ const lb = document.getElementById('photo-lightbox');
+ lb.classList.remove('open');
+ }
+
+ window.addEventListener('keydown', (e) => {
+ if (e.key === 'Escape') {
+ const lb = document.getElementById('photo-lightbox');
+ if (lb.classList.contains('open')) {
+ closeLightbox();
+ } else if (document.getElementById('arrival-modal-overlay').style.display === 'flex') {
+ closeArrivalModal();
+ } else if (document.getElementById('about-modal-overlay').style.display === 'flex') {
+ closeAboutModal();
+ } else if (isAdminOpen && adminMode) {
+ setAdminMode(null);
+ } else {
+ closeCard();
+ }
+ }
+ });
+ </script>
+</body>
+</html>
